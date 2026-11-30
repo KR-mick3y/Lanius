@@ -2,19 +2,36 @@
 
 ## Unreleased
 
-- Optional bearer authentication for the MCP HTTP endpoint. It stays open by
-  default; **Settings > AI agents** can require a token, which project exports
-  never carry.
-- Security: decompressing a captured body is now bounded at every step. A small
-  compressed response could expand to gigabytes while being indexed for
-  search, or while a Brotli body was previewed, before the size limit applied.
-- Security: Copy as cURL quotes an HTTP method the shell would interpret. An
-  imported project or shared request could otherwise run commands when the
-  copied line was pasted into a terminal. The CSRF PoC escapes it as well.
-- Security: plugin archives with Windows drive or stream paths (`C:/...`,
-  `C:../`, `name:stream`) are refused, and every entry is checked before
-  anything is extracted, so a rejected package cannot write outside the
-  plugin folder on Windows.
+## [0.8.0] — Browser sessions, request sharing and security fixes
+
+See the [v0.8.0 release notes](docs/releases/v0.8.0.md) for downloads and installation notes. Changes since v0.7.0:
+
+- Security: fix five reported issues. Decompressing a captured body is now
+  bounded at every step, so a small compressed response can no longer expand to
+  gigabytes while it is indexed for search or previewed as Brotli
+  (GHSA-52g9-77x7-r24m, GHSA-v2g8-pfgq-47vf). Copy as cURL quotes an HTTP
+  method the shell would interpret, and the CSRF PoC escapes it
+  (GHSA-wgg3-r46m-pw4h). Plugin archives with Windows drive or stream paths are
+  refused before anything is extracted (GHSA-gm54-r6w6-wv7h). The MCP HTTP
+  endpoint can require a bearer token (GHSA-c9q8-889c-p43m).
+- Choose Chrome, Chromium, Edge, Brave or Firefox for proxied sessions, with a Firefox
+  CA setup guide, and import cookies from a local browser profile into the
+  Lanius browser, with a browser extension for cookies the source protects.
+- Export a request as one line from Replay, HTTP History or Intercept and
+  import it into a new Replay tab, and send a request to a new tab from Replay
+  and Fuzzer themselves.
+- Record errors locally and save a redacted diagnostic bundle for bug reports
+  from **Settings > About**; nothing is uploaded.
+- Choose where a new project is saved, and rename, delete or reveal saved
+  projects from the start screen.
+- Show 1,000 History rows per page with paging in the top bar, pause History
+  updates while capture continues, and say when a search or filter hides every
+  request.
+- Show Fuzzer progress, rate and remaining time, undo closing Replay tabs,
+  cancel an in-flight Replay send, and draw tooltips for icon-only buttons in
+  the desktop app.
+- Keep protobuf and gRPC bodies byte for byte when they are edited and
+  replayed.
 
 ## [0.7.0] — Pinned egress and bulk history workflows
 
