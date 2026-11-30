@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Optional bearer authentication for the MCP HTTP endpoint. It stays open by
+  default; **Settings > AI agents** can require a token, which project exports
+  never carry.
+- Security: decompressing a captured body is now bounded at every step. A small
+  compressed response could expand to gigabytes while being indexed for
+  search, or while a Brotli body was previewed, before the size limit applied.
+- Security: Copy as cURL quotes an HTTP method the shell would interpret. An
+  imported project or shared request could otherwise run commands when the
+  copied line was pasted into a terminal. The CSRF PoC escapes it as well.
+- Security: plugin archives with Windows drive or stream paths (`C:/...`,
+  `C:../`, `name:stream`) are refused, and every entry is checked before
+  anything is extracted, so a rejected package cannot write outside the
+  plugin folder on Windows.
+
 ## [0.7.0] — Pinned egress and bulk history workflows
 
 See the [v0.7.0 release notes](docs/releases/v0.7.0.md) for downloads and installation notes. Changes since v0.6.0:

@@ -1749,6 +1749,54 @@ def test_turning_mcp_off_actually_refuses_agents(client) -> None:
 def test_mcp_toggle_rejects_nonsense(client) -> None:
     assert client.post("/api/mcp", json={"enabled": "yes"}).status_code == 422
     assert client.post("/api/mcp", json={}).status_code == 422
+    assert client.post("/api/mcp", json={"auth": "yes"}).status_code == 422
+
+
+MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
+MCP_PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+
+
+def test_mcp_is_open_by_default_and_can_require_a_bearer_token(client) -> None:
+    """Local agents connect without setup; a token keeps out other local
+    users and pages that can reach loopback but not the desktop token."""
+    state = client.get("/api/mcp").json()
+    assert state["auth_required"] is False
+    assert state["token"] is None
+    assert client.post("/mcp/mcp", headers=MCP_HEADERS, json=MCP_PING).status_code != 401
+
+    state = client.post("/api/mcp", json={"auth": True}).json()
+    token = state["token"]
+    assert state["auth_required"] is True and len(token) >= 32
+    refused = client.post("/mcp/mcp", headers=MCP_HEADERS, json=MCP_PING)
+    assert refused.status_code == 401
+    assert refused.headers["www-authenticate"] == "Bearer"
+    wrong = {**MCP_HEADERS, "Authorization": "Bearer nope"}
+    assert client.post("/mcp/mcp", headers=wrong, json=MCP_PING).status_code == 401
+    right = {**MCP_HEADERS, "Authorization": f"Bearer {token}"}
+    assert client.post("/mcp/mcp", headers=right, json=MCP_PING).status_code != 401
+
+    # Turning it on again keeps the token clients already hold.
+    assert client.post("/api/mcp", json={"auth": True}).json()["token"] == token
+    renewed = client.post("/api/mcp", json={"regenerate_token": True}).json()["token"]
+    assert renewed != token
+    assert client.post("/mcp/mcp", headers=right, json=MCP_PING).status_code == 401
+
+    state = client.post("/api/mcp", json={"auth": False}).json()
+    assert state["auth_required"] is False and state["token"] is None
+    assert client.post("/mcp/mcp", headers=MCP_HEADERS, json=MCP_PING).status_code != 401
+    # Regenerating while authentication is off must not quietly turn it on.
+    assert client.post("/api/mcp", json={"regenerate_token": True}).json()["token"] is None
+
+
+def test_mcp_token_is_neither_exported_nor_imported(client) -> None:
+    token = client.post("/api/mcp", json={"auth": True}).json()["token"]
+    exported = client.get("/api/project/export?include_flows=false").json()
+    assert "mcp_auth_token" not in exported["settings"]
+    assert token not in json.dumps(exported)
+
+    exported["settings"]["mcp_auth_token"] = "planted"
+    assert client.post("/api/project/import", json=exported).status_code == 200
+    assert client.get("/api/mcp").json()["token"] == token
 
 
 def test_browser_state_describes_what_is_available(client) -> None:

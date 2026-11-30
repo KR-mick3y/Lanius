@@ -6,6 +6,7 @@ import {
   getMcpState,
   isDesktop,
   setDesktopApiPort,
+  setMcpAuth,
   setMcpEnabled,
 } from '../../api/client';
 import type { McpState } from '../../api/types';
@@ -88,6 +89,24 @@ export function McpSection() {
     }
   };
 
+  const changeAuth = async (change: { auth?: boolean; regenerate_token?: boolean }) => {
+    ++generation.current;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const next = await setMcpAuth(change);
+      ++generation.current;
+      setState({ ...next, tools: next.tools ?? [] });
+      if (change.regenerate_token) setNote(msg('mcp.tokenRegenerated'));
+      saved();
+    } catch (err) {
+      setError(rawMsg((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const applyPort = async () => {
     const wanted = Number(port);
     if (!Number.isInteger(wanted) || wanted < 1 || wanted > 65535) {
@@ -115,17 +134,31 @@ export function McpSection() {
 
   // What a user pastes into their agent's config. Written out here rather
   // than in the docs so it carries the port this engine is actually on.
+  const token = state.auth_required ? state.token ?? null : null;
   const clientConfig = JSON.stringify(
-    { mcpServers: { lanius: { type: 'http', url: state.url } } },
+    {
+      mcpServers: {
+        lanius: {
+          type: 'http',
+          url: state.url,
+          ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+        },
+      },
+    },
     null,
     2,
   );
 
   const clientCommands = [
-    { name: 'Codex', command: `codex mcp add lanius --url ${state.url}` },
+    {
+      name: 'Codex',
+      command: `codex mcp add lanius --url ${state.url}`
+        + (token ? ' --bearer-token-env-var LANIUS_MCP_TOKEN' : ''),
+    },
     {
       name: 'Claude Code',
-      command: `claude mcp add --transport http --scope user lanius ${state.url}`,
+      command: `claude mcp add --transport http --scope user lanius ${state.url}`
+        + (token ? ` --header "Authorization: Bearer ${token}"` : ''),
     },
   ];
 
@@ -203,6 +236,40 @@ export function McpSection() {
           </dl>
           <p className="muted">{t('mcp.localOnly')}</p>
 
+          <div className="settings-row">
+            <label htmlFor="mcp-auth">
+              <input
+                id="mcp-auth"
+                type="checkbox"
+                checked={Boolean(state.auth_required)}
+                disabled={busy}
+                onChange={(event) => void changeAuth({ auth: event.target.checked })}
+              />{' '}
+              {t('mcp.auth')}
+            </label>
+          </div>
+          <p className="muted">{t('mcp.authHelp')}</p>
+          {token && (
+            <div className="settings-row">
+              <span>{t('mcp.token')}</span>
+              <code className="mono">{token}</code>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void copy(token, msg('mcp.tokenCopied'))}
+              >
+                {t('mcp.copyToken')}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void changeAuth({ regenerate_token: true })}
+              >
+                {t('mcp.regenerateToken')}
+              </button>
+            </div>
+          )}
+
           {isDesktop() && (
             <div className="settings-row">
               <label htmlFor="mcp-port">{t('mcp.port')}</label>
@@ -228,6 +295,7 @@ export function McpSection() {
 
           <h4>{t('mcp.setupHeading')}</h4>
           <p className="muted">{t('mcp.setupHelp')}</p>
+          {token && <p className="muted">{t('mcp.codexTokenEnv')}</p>}
           <div className="mcp-client-commands">
             {clientCommands.map(({ name, command }) => (
               <div className="mcp-client-command" key={name}>

@@ -57,6 +57,21 @@ scope and release held requests. Untick **Allow agents to connect** and
 connections are refused. The endpoint listens on this machine only, even when
 the proxy itself is bound to the network.
 
+## Authentication
+
+The HTTP endpoint needs no credentials by default, so a local agent connects
+without setup. Anything that can reach this machine's loopback can then use
+it, including other OS users and local web pages on an allowed origin. Tick
+**Require a bearer token** in **Settings > AI agents** to close that: Lanius
+creates a token, and every MCP request must send
+`Authorization: Bearer <token>` or receive 401. The copied client commands and
+configuration include the token; Codex reads it from the `LANIUS_MCP_TOKEN`
+environment variable. **Regenerate** replaces the token and the old one stops
+working at once.
+
+The token is a project setting kept on this machine. Project exports leave it
+out, and importing a project keeps the current one.
+
 ## Port
 
 The API and MCP share a local port (default `12954`). Change it in

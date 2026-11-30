@@ -1216,6 +1216,15 @@ const en = {
   'mcp.writesWarning':
     'Some tools act rather than look: they can send requests through the proxy, change your scope, and release held requests. Connect agents you trust.',
   'mcp.localOnly': 'Reachable from this machine only, like the rest of the API.',
+  'mcp.auth': 'Require a bearer token',
+  'mcp.authHelp':
+    'Off by default, so local agents connect without setup. Turn it on when other people or programs on this machine should not read your capture; agents then send the token below.',
+  'mcp.token': 'Token',
+  'mcp.copyToken': 'Copy token',
+  'mcp.tokenCopied': 'Token copied.',
+  'mcp.regenerateToken': 'Regenerate',
+  'mcp.tokenRegenerated': 'New token created. Update your agents; the old token no longer works.',
+  'mcp.codexTokenEnv': 'Codex reads the token from the LANIUS_MCP_TOKEN environment variable; set it where Codex runs.',
   'listener.section': 'Proxy listener',
   'listener.help':
     'Addresses where the proxy accepts connections. Add listeners for multiple tools, devices, or interfaces; they share this project’s proxy settings.',
@@ -2896,6 +2905,15 @@ const ko: Catalogue = {
   'mcp.writesWarning':
     '보기만 하지 않고 실제로 동작하는 도구가 있습니다. 프록시로 요청을 보내고, 스코프를 바꾸고, 멈춰 둔 요청을 내보낼 수 있습니다. 신뢰하는 에이전트만 연결하세요.',
   'mcp.localOnly': '나머지 API와 마찬가지로 이 컴퓨터에서만 접속할 수 있습니다.',
+  'mcp.auth': 'Bearer 토큰 요구',
+  'mcp.authHelp':
+    '기본은 꺼져 있어 로컬 에이전트가 별도 설정 없이 연결됩니다. 이 컴퓨터의 다른 사용자나 프로그램이 캡처를 읽지 못하게 하려면 켜세요. 에이전트는 아래 토큰을 보내야 합니다.',
+  'mcp.token': '토큰',
+  'mcp.copyToken': '토큰 복사',
+  'mcp.tokenCopied': '토큰을 복사했습니다.',
+  'mcp.regenerateToken': '다시 만들기',
+  'mcp.tokenRegenerated': '새 토큰을 만들었습니다. 에이전트 설정을 갱신하세요. 이전 토큰은 더 이상 쓸 수 없습니다.',
+  'mcp.codexTokenEnv': 'Codex는 LANIUS_MCP_TOKEN 환경 변수에서 토큰을 읽습니다. Codex를 실행하는 환경에 설정하세요.',
   'listener.section': '프록시 리스너',
   'listener.help':
     '프록시가 연결을 받는 주소입니다. 여러 도구·기기·인터페이스용 리스너를 추가할 수 있으며 모두 이 프로젝트의 프록시 설정을 공유합니다.',

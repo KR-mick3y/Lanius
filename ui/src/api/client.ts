@@ -1219,6 +1219,17 @@ export function setMcpEnabled(
   });
 }
 
+/** Turn MCP bearer authentication on or off, or replace its token. */
+export function setMcpAuth(
+  change: { auth?: boolean; regenerate_token?: boolean },
+): Promise<import('./types').McpState> {
+  return request('/api/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+}
+
 export function getListener(): Promise<import('./types').ListenerState> {
   return request('/api/listener');
 }

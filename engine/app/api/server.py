@@ -92,6 +92,10 @@ logger = logging.getLogger(__name__)
 SENSITIVE_HEADERS = codegen.SECRET_HEADERS
 # Flows per batch in a streamed JSON export; each batch is decoded off the loop.
 EXPORT_BATCH_SIZE = 200
+
+# Bearer token MCP clients must send. Absent means no MCP authentication,
+# which is the default. A local secret: never exported or imported.
+MCP_AUTH_TOKEN_SETTING = "mcp_auth_token"
 # A detail pane is an inspection window, not a bulk-body transport.  The raw
 # bytes remain in SQLite and can be fetched in explicit chunks below.
 FLOW_BODY_PREVIEW_BYTES = 256 * 1024
@@ -557,12 +561,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             Turning MCP off has to actually stop agents reaching it, not
             just grey out a checkbox, so the request is refused here.
             """
-            if request.url.path.startswith("/mcp") and (
-                store.get_setting("mcp_enabled") == "0"
-            ):
+            if not request.url.path.startswith("/mcp"):
+                return await call_next(request)
+            if store.get_setting("mcp_enabled") == "0":
                 return JSONResponse(
                     {"detail": "MCP is turned off in Settings"}, status_code=403
                 )
+            # Optional bearer authentication. MCP stays open by default so
+            # local agents connect without setup; a token keeps out other
+            # OS users and local pages that can reach loopback.
+            expected = store.get_setting(MCP_AUTH_TOKEN_SETTING)
+            if expected and request.method != "OPTIONS":
+                given = request.headers.get("authorization") or ""
+                if not (
+                    given.startswith("Bearer ")
+                    and secrets.compare_digest(
+                        given.removeprefix("Bearer ").encode(), expected.encode()
+                    )
+                ):
+                    return JSONResponse(
+                        {"detail": "MCP authentication required"},
+                        status_code=401,
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
             return await call_next(request)
     except Exception:  # pragma: no cover - MCP is optional
         logger.warning("MCP server unavailable", exc_info=True)
@@ -829,6 +850,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # JSON projects are designed to be shared. Keep proxy passwords local;
         # a complete SQLite backup remains an exact, credential-bearing backup.
         exported_settings.pop(ProxyEngine.UPSTREAM_AUTH_SETTING, None)
+        exported_settings.pop(MCP_AUTH_TOKEN_SETTING, None)
         data: dict[str, Any] = {
             "format": "lanius-project",
             "version": 1,
@@ -1023,6 +1045,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         TLS_EXCEPTIONS_SETTING,
                         TLS_INSECURE_SETTING,
                         ProxyEngine.UPSTREAM_AUTH_SETTING,
+                        MCP_AUTH_TOKEN_SETTING,
                     )
                 }
                 await engine.fuzzer.stop_all()
@@ -1036,6 +1059,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         if isinstance(payload.get("settings"), dict):
                             import_settings = dict(payload["settings"])
                             import_settings.pop(ProxyEngine.UPSTREAM_AUTH_SETTING, None)
+                            import_settings.pop(MCP_AUTH_TOKEN_SETTING, None)
                             import_payload["settings"] = import_settings
                         counts = await asyncio.to_thread(
                             store.import_project, import_payload
@@ -1508,9 +1532,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 tools = describe_tools(server)
             except Exception:  # pragma: no cover - depends on the mcp package
                 logger.debug("could not list MCP tools", exc_info=True)
+        token = store.get_setting(MCP_AUTH_TOKEN_SETTING) or None
         return {
             "available": server is not None,
             "enabled": mcp_enabled(),
+            # The UI is behind the API token, so it may show this one to
+            # put into a client's configuration.
+            "auth_required": token is not None,
+            "token": token,
             # What a client connects to. The mount is at /mcp and the
             # transport adds its own /mcp beneath it, so the path a client
             # needs really is doubled; giving out /mcp alone fails to
@@ -1527,16 +1556,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/mcp")
     async def set_mcp(payload: dict[str, Any]) -> dict[str, Any]:
-        """Turn the MCP server on or off.
+        """Turn the MCP server on or off, or change its authentication.
 
         The mount stays in place either way; requests are refused while it
         is off, which avoids rebuilding the app to change one setting.
+        ``auth`` turns bearer authentication on (keeping an existing token)
+        or off; ``regenerate_token`` replaces the token, so clients holding
+        the old one stop working.
         """
         enabled = payload.get("enabled")
-        if not isinstance(enabled, bool):
+        auth = payload.get("auth")
+        regenerate = payload.get("regenerate_token", False)
+        if enabled is None and auth is None and not regenerate:
             raise HTTPException(status_code=422, detail="enabled must be true or false")
-        store.set_setting(MCP_ENABLED_SETTING, "1" if enabled else "0")
-        broker.publish("mcp.toggled", {"enabled": enabled})
+        for name, value in (
+            ("enabled", enabled), ("auth", auth), ("regenerate_token", regenerate),
+        ):
+            if value is not None and not isinstance(value, bool):
+                raise HTTPException(status_code=422, detail=f"{name} must be true or false")
+        if enabled is not None:
+            store.set_setting(MCP_ENABLED_SETTING, "1" if enabled else "0")
+            broker.publish("mcp.toggled", {"enabled": enabled})
+        if auth is False:
+            store.delete_setting(MCP_AUTH_TOKEN_SETTING)
+        else:
+            current = store.get_setting(MCP_AUTH_TOKEN_SETTING)
+            if (regenerate and (current or auth)) or (auth and not current):
+                store.set_setting(MCP_AUTH_TOKEN_SETTING, secrets.token_urlsafe(32))
         return mcp_state()
 
     @app.get("/api/http-protocol")

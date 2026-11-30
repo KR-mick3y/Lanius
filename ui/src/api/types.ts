@@ -853,6 +853,9 @@ export interface McpTool {
 export interface McpState {
   available: boolean;
   enabled: boolean;
+  /** MCP clients must send the token as a bearer credential. Off by default. */
+  auth_required?: boolean;
+  token?: string | null;
   url: string;
   host: string;
   port: number;
