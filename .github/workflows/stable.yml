@@ -271,17 +271,20 @@ jobs:
 
           # The Windows bundle loads the UI from this WebView2 origin. A
           # missing CORS header makes a healthy engine look like it is down.
-          curl -fsS -D - -o /dev/null \
+          # Read the whole reply before matching: grep -q quits at the first
+          # match, and curl still writing then fails the step with error 23.
+          headers="$(curl -fsS -D - -o /dev/null \
             -H 'Origin: http://tauri.localhost' \
-            http://127.0.0.1:18081/api/status \
-            | grep -qiF 'access-control-allow-origin: http://tauri.localhost'
+            http://127.0.0.1:18081/api/status)"
+          grep -qiF 'access-control-allow-origin: http://tauri.localhost' <<<"$headers"
 
           # Prove the proxy actually captures traffic. The upstream status
           # does not matter (example.com/ci-smoke is a 404); what matters is
           # that the flow was recorded, so do not use curl -f here.
           curl -sS -x http://127.0.0.1:18080 http://example.com/ci-smoke -o /dev/null
           sleep 1
-          curl -fsS 'http://127.0.0.1:18081/api/flows?search=ci-smoke' | grep -q ci-smoke
+          flows="$(curl -fsS 'http://127.0.0.1:18081/api/flows?search=ci-smoke')"
+          grep -q ci-smoke <<<"$flows"
           echo 'engine smoke test passed'
 
       - name: Install UI dependencies
