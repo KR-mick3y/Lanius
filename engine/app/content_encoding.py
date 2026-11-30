@@ -55,6 +55,42 @@ def _zlib_prefix(
     return result, False
 
 
+# Output per Brotli call. One kilobyte of Brotli input can describe hundreds
+# of megabytes, so the decoder is asked for output in steps rather than
+# being handed input and left to allocate whatever it decodes to.
+_BROTLI_STEP = 64 * 1024
+
+
+def brotli_prefix(data: bytes, limit: int) -> tuple[bytes, bool, bool]:
+    """Decode at most ``limit`` bytes of a Brotli stream.
+
+    Returns the bytes, whether output continues past ``limit`` (the bytes
+    are then cut to ``limit``), and whether the stream ended. Memory stays
+    near ``limit`` plus one step however far the stream would expand.
+    """
+    decoder = brotli.Decompressor()
+    pieces: list[bytes] = []
+    size = 0
+    offset = 0
+    while size <= limit and not decoder.is_finished():
+        if decoder.can_accept_more_data():
+            if offset >= len(data):
+                break
+            chunk = data[offset:offset + _BROTLI_STEP]
+            offset += len(chunk)
+        else:
+            # Output is still pending; the decoder takes no input until
+            # it has been drained.
+            chunk = b""
+        part = decoder.process(chunk, output_buffer_limit=_BROTLI_STEP)
+        pieces.append(part)
+        size += len(part)
+    result = b"".join(pieces)
+    if size > limit:
+        return result[:limit], True, False
+    return result, False, decoder.is_finished()
+
+
 def _decode_one_prefix(
     data: bytes, coding: str, limit: int, *, input_complete: bool
 ) -> tuple[bytes, bool]:
@@ -80,20 +116,14 @@ def _decode_one_prefix(
                     data, -zlib.MAX_WBITS, limit, input_complete=input_complete
                 )
         if coding == "br":
-            decoder = brotli.Decompressor()
-            pieces: list[bytes] = []
-            size = 0
-            for offset in range(0, len(data), 1024):
-                part = decoder.process(data[offset:offset + 1024])
-                pieces.append(part)
-                size += len(part)
-                if size > limit:
-                    return b"".join(pieces)[:limit], True
-            if not decoder.is_finished():
+            result, cut, finished = brotli_prefix(data, limit)
+            if cut:
+                return result, True
+            if not finished:
                 if input_complete:
                     raise ValueError("incomplete compressed body")
-                return b"".join(pieces), True
-            return b"".join(pieces), False
+                return result, True
+            return result, False
         if coding == "zstd":
             # stream_reader.read() may return less than requested before the
             # end of the stream, so read until EOF or past the budget.

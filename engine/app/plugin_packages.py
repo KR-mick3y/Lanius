@@ -12,7 +12,7 @@ import stat
 import tempfile
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -111,7 +111,18 @@ def _nonempty_string(value: Any, label: str) -> str:
 def _safe_relative(value: Any, label: str) -> str:
     text = _nonempty_string(value, label)
     path = PurePosixPath(text)
-    if path.is_absolute() or ".." in path.parts or "\\" in text:
+    # Checked with Windows rules too, whatever the host: "C:/x" is relative
+    # to POSIX but replaces the extraction root when joined on Windows, and
+    # "C:x" or "name:stream" are drive-relative paths and alternate streams.
+    windows = PureWindowsPath(text)
+    if (
+        path.is_absolute()
+        or ".." in path.parts
+        or "\\" in text
+        or ":" in text
+        or windows.anchor
+        or ".." in windows.parts
+    ):
         raise PluginPackageError(f"{label} must stay inside the package")
     return path.as_posix()
 
@@ -432,6 +443,10 @@ class PluginPackageManager:
                         raise PluginPackageError("package contains too many files")
                     if sum(item.file_size for item in files) > MAX_EXTRACTED_BYTES:
                         raise PluginPackageError("expanded package exceeds 100 MiB")
+                    # Every entry is checked before the first byte is written,
+                    # so a rejected archive leaves nothing behind.
+                    root = extract_root.resolve()
+                    entries: list[tuple[zipfile.ZipInfo, Path]] = []
                     seen: set[str] = set()
                     for item in files:
                         relative = self._validate_archive_entry(item)
@@ -441,6 +456,14 @@ class PluginPackageManager:
                             )
                         seen.add(relative)
                         target = extract_root / relative
+                        # The name check is the policy; this catches any path
+                        # the platform still resolves elsewhere.
+                        if not target.resolve().is_relative_to(root):
+                            raise PluginPackageError(
+                                f"archive path must stay inside the package: {relative}"
+                            )
+                        entries.append((item, target))
+                    for item, target in entries:
                         target.parent.mkdir(parents=True, exist_ok=True)
                         with package.open(item) as source, target.open("wb") as output:
                             shutil.copyfileobj(source, output)

@@ -55,6 +55,17 @@ class TestCurl:
         assert "'\\''" in command
 
 
+    def test_keeps_a_plain_method_bare(self) -> None:
+        assert codegen.as_curl(RequestSpec("get", "https://x.test/")).startswith("curl -X GET ")
+
+    def test_quotes_a_method_the_shell_would_read(self) -> None:
+        """Methods come from imported projects and shared requests."""
+        spec = RequestSpec("GET;:>MARKER;#", "https://x.test/")
+        assert codegen.as_curl(spec).startswith("curl -X 'GET;:>MARKER;#' ")
+        spec = RequestSpec("X`id`$HOME|sh", "https://x.test/")
+        assert "-X 'X`ID`$HOME|SH'" in codegen.as_curl(spec)
+
+
 class TestFetch:
     def test_is_valid_json_in_the_options(self, post: RequestSpec) -> None:
         code = codegen.as_fetch(post)

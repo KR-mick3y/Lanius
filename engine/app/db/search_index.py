@@ -7,7 +7,7 @@ import json
 import sqlite3
 
 from .. import charset
-from ..content_encoding import body_for_display
+from ..content_encoding import BodyDisplayTooLarge, content_encoding, decode_content
 
 # Full bodies remain in flows. The trigram index is only for search, and
 # indexing a very large response can monopolize SQLite for minutes.
@@ -24,8 +24,14 @@ def _headers(raw: str | None) -> list[tuple[str, str]]:
 def _body_text(raw: bytes | None, headers: list[tuple[str, str]]) -> str:
     if not raw or len(raw) > MAX_INDEX_BODY_BYTES:
         return ""
+    coding = content_encoding(headers)
     try:
-        shown, _, _, _ = body_for_display(headers, raw, enabled=True)
+        # Bounded at every coding stage: a small compressed body can expand
+        # to gigabytes, and this runs on every capture without anyone
+        # opening the body.
+        shown = decode_content(raw, coding, max_output_bytes=MAX_INDEX_BODY_BYTES)
+    except BodyDisplayTooLarge:
+        return ""
     except Exception:
         # A malformed content coding must never make capture persistence fail.
         shown = raw

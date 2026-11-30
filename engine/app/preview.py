@@ -17,7 +17,7 @@ import brotli
 import zstandard
 
 from . import charset
-from .content_encoding import content_encoding
+from .content_encoding import brotli_prefix, content_encoding
 from .db.store import FlowRecord
 
 MAX_PREVIEW_BYTES = 20 * 1024 * 1024
@@ -59,18 +59,12 @@ def _decode_preview(data: bytes, encoding: str | None) -> bytes:
             except zlib.error:
                 data = _bounded_zlib(data, -zlib.MAX_WBITS)
         elif coding == "br":
-            decoder = brotli.Decompressor()
-            pieces = []
-            size = 0
-            for offset in range(0, len(data), 1024):
-                part = decoder.process(data[offset:offset + 1024])
-                size += len(part)
-                if size > MAX_PREVIEW_BYTES:
-                    raise PreviewTooLarge
-                pieces.append(part)
-            if not decoder.is_finished():
+            decoded, cut, finished = brotli_prefix(data, MAX_PREVIEW_BYTES)
+            if cut:
+                raise PreviewTooLarge
+            if not finished:
                 raise ValueError("incomplete compressed response")
-            data = b"".join(pieces)
+            data = decoded
         elif coding == "zstd":
             with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data)) as stream:
                 data = stream.read(MAX_PREVIEW_BYTES + 1)

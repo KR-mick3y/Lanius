@@ -167,6 +167,26 @@ def test_rejects_integrity_mismatch_and_path_traversal(tmp_path) -> None:
     assert not (tmp_path / "escape").exists()
 
 
+@pytest.mark.parametrize("name", [
+    "C:/Users/someone/Desktop/marker.txt",
+    "C:../outside.txt",
+    "C:marker.txt",
+    "D:/marker.txt",
+    "backend/file.py:stream",
+])
+def test_rejects_windows_paths_before_writing_anything(tmp_path, name) -> None:
+    """POSIX calls "C:/x" relative; Windows joins it onto the drive root."""
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("first.txt", b"harmless")
+        package.writestr(name, b"bad")
+    plugins = tmp_path / "plugins"
+    with pytest.raises(PluginPackageError, match="inside the package"):
+        PluginPackageManager(plugins).install(archive.getvalue())
+    # Nothing was extracted, not even the valid entry before the bad one.
+    assert not list(plugins.rglob("first.txt"))
+
+
 def test_verifies_ed25519_signature_with_trusted_key(tmp_path) -> None:
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key().public_bytes(

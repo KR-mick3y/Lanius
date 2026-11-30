@@ -317,6 +317,10 @@ class FlowRecord:
         return data
 
 
+# Decoded bytes the Inspector reads to guess a captured page's charset.
+CHARSET_SNIFF_BYTES = 8 * 1024 * 1024
+
+
 def _record_from_export(data: dict[str, Any]) -> "FlowRecord":
     """Rebuild a record from an exported flow.
 
@@ -1150,7 +1154,11 @@ class FlowStore:
             return None
         headers = _load_headers(row[0])
         body = None if row[2] else row[1]
-        display, _, _, _ = body_for_display(headers, body, enabled=True)
+        # The page is attacker-controlled and only its charset is wanted, so
+        # a compression bomb must not expand here either.
+        display, _, _, _ = body_for_display(
+            headers, body, enabled=True, max_output_bytes=CHARSET_SNIFF_BYTES
+        )
         content_type = _content_type(headers)
         found = charset.charset_of(content_type, display)
         declared = charset.charset_from_headers(content_type) is not None

@@ -279,7 +279,7 @@ def rebuild_url(
 
 
 def as_curl(spec: RequestSpec) -> str:
-    lines = [f"curl -X {spec.method.upper()} {_shell_quote(spec.url)}"]
+    lines = [f"curl -X {_shell_word(spec.method.upper())} {_shell_quote(spec.url)}"]
     for name, value in spec.usable_headers():
         lines.append(f"  -H {_shell_quote(f'{name}: {value}')}")
     if spec.body:
@@ -360,7 +360,9 @@ def as_csrf_html(spec: RequestSpec) -> str:
     method = spec.method.upper()
     blockers = _csrf_blockers(spec, method)
     if blockers:
-        reasons = "\n".join(f"  - {reason}" for reason in blockers)
+        # The method comes from captures and imported projects; escaped,
+        # it cannot close the comment.
+        reasons = "\n".join(f"  - {escape(reason)}" for reason in blockers)
         return (
             "<!-- This request cannot be forged with a cross-site form:\n"
             f"{reasons}\n"
@@ -431,6 +433,15 @@ def _csrf_blockers(spec: RequestSpec, method: str) -> list[str]:
 
 def _shell_quote(value: str) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
+
+
+def _shell_word(value: str) -> str:
+    """``value`` bare when no shell reads anything into it, else quoted.
+
+    Methods come from captures and imported projects, and HTTP token
+    characters include ``$``, ``|``, ``&`` and backquotes.
+    """
+    return value if re.fullmatch(r"[A-Za-z0-9_.-]+", value) else _shell_quote(value)
 
 
 def _py(value: str) -> str:

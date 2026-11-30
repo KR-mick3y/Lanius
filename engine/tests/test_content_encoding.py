@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import gzip
+from unittest import mock
+
+import pytest
 
 from mitmproxy.test import tflow, tutils
 
@@ -151,3 +154,55 @@ def test_bounded_decode_rejects_corrupt_and_truncated_streams() -> None:
         compressed[:100], "gzip", 1 << 20, input_complete=False
     )
     assert cut is True and (bytes(range(256)) * 64).startswith(shown)
+
+
+def test_brotli_never_decodes_far_past_the_budget() -> None:
+    """A few dozen Brotli bytes describe tens of megabytes; asking for a
+    kilobyte must not allocate them first."""
+    import tracemalloc
+
+    import brotli
+
+    from app.content_encoding import BodyDisplayTooLarge, brotli_prefix
+    from app.preview import PreviewTooLarge, _decode_preview
+
+    wire = brotli.compress(b"A" * (32 * 1024 * 1024), quality=6)
+    assert len(wire) < 1024
+    tracemalloc.start()
+    try:
+        shown, cut = decode_content_prefix(wire, "br", 1024, input_complete=True)
+        assert shown == b"A" * 1024 and cut
+        with pytest.raises(BodyDisplayTooLarge):
+            decode_content(wire, "br", max_output_bytes=1024 * 1024)
+        with mock.patch("app.preview.MAX_PREVIEW_BYTES", 1024 * 1024):
+            with pytest.raises(PreviewTooLarge):
+                _decode_preview(wire, "br")
+        assert tracemalloc.get_traced_memory()[1] < 8 * 1024 * 1024
+    finally:
+        tracemalloc.stop()
+
+    # Exactly at the budget is not cut, and a whole small stream still decodes.
+    assert brotli_prefix(brotli.compress(b"x" * 100), 100) == (b"x" * 100, False, True)
+    truncated = brotli.compress(b"xyz" * 50_000)[:-4]
+    assert brotli_prefix(truncated, 1 << 20)[2] is False
+    with pytest.raises(ValueError):
+        decode_content(truncated, "br", max_output_bytes=1 << 20)
+
+
+def test_search_index_does_not_expand_a_compression_bomb() -> None:
+    """Indexing runs on every capture, so it must stay within its budget
+    even when the body is never opened and display decoding is off."""
+    import tracemalloc
+
+    from app.db import search_index
+
+    wire = gzip.compress(b"A" * (64 * 1024 * 1024), mtime=0)
+    headers = [("Content-Type", "text/plain"), ("Content-Encoding", "gzip")]
+    tracemalloc.start()
+    try:
+        assert search_index._body_text(wire, headers) == ""
+        assert tracemalloc.get_traced_memory()[1] < 24 * 1024 * 1024
+    finally:
+        tracemalloc.stop()
+    small = gzip.compress(b"needle in the body", mtime=0)
+    assert "needle" in search_index._body_text(small, headers)
