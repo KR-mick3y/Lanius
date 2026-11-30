@@ -532,6 +532,7 @@ def test_url_search_reindexes_existing_history(tmp_path) -> None:
     conn.execute("DELETE FROM flow_search")
     conn.execute("INSERT INTO flow_search(rowid, text) VALUES (1, 'naver.com\n/test123')")
     conn.execute("PRAGMA user_version = 18")
+    conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
     conn.commit()
     conn.close()
 
@@ -871,6 +872,7 @@ def test_file_reader_does_not_hold_capture_write_lock(tmp_path) -> None:
 
 def remove_http_protocol_columns(conn):
     # These fixtures deliberately reconstruct an old schema from a fresh DB.
+    conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
     for column in ("http_mode", "upstream_http_version", "response_http_version"):
         conn.execute(f"ALTER TABLE flows DROP COLUMN {column}")
     if "http_mode" in {row[1] for row in conn.execute("PRAGMA table_info(fuzzer_runs)")}:

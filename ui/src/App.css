@@ -870,7 +870,40 @@ pre.body,
   min-height: 0;
 }
 
-.websocket-editor > textarea {
+.websocket-search {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.websocket-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.websocket-editor-head {
+  flex-wrap: wrap;
+}
+
+.websocket-raw-editor:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.websocket-preview {
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.websocket-preview.dump {
+  white-space: pre;
+}
+
+.websocket-preview,
+.websocket-raw-editor > textarea {
   flex: 1;
   min-height: 0;
   resize: none;

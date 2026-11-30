@@ -161,6 +161,7 @@ def test_restore_preserves_current_trust_and_enabled_lockdown(tmp_path, trusted_
 
 def remove_http_protocol_columns(conn):
     # These fixtures deliberately reconstruct an old schema from a fresh DB.
+    conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
     for column in ("http_mode", "upstream_http_version", "response_http_version"):
         conn.execute(f"ALTER TABLE flows DROP COLUMN {column}")
     if "http_mode" in {row[1] for row in conn.execute("PRAGMA table_info(fuzzer_runs)")}:

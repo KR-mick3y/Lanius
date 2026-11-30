@@ -20,7 +20,7 @@ from .history_index import (
     REQUEST_NUMBER_MIGRATION,
 )
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 _MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -275,6 +275,7 @@ _MIGRATIONS: dict[int, tuple[str, ...]] = {
     ),
     # Rebuild existing rows for captures saved before combined URLs were indexed.
     19: REINDEX_MIGRATION,
+    20: ("ALTER TABLE websocket_messages ADD COLUMN protocol TEXT",),
 }
 
 

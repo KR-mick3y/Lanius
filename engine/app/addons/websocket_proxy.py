@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from mitmproxy import http
 
 from ..events import EventBroker
+from .websocket_protocol import payload_protocol
 
 if TYPE_CHECKING:
     from ..db.store import FlowStore
@@ -231,9 +232,16 @@ class WebSocketProxyAddon:
     def _message(
         flow: http.HTTPFlow, message_id: str, message: Any, *, paused: bool
     ) -> dict[str, Any]:
+        protocol = flow.response.headers.get("sec-websocket-protocol") if flow.response else None
+        protocol = protocol or flow.metadata.get("lanius.websocket_protocol")
+        if protocol in (None, "Engine.IO") and message.is_text:
+            protocol = payload_protocol(flow.request.path, message.content[:16385]) or protocol
+            if protocol:
+                flow.metadata["lanius.websocket_protocol"] = protocol
         return {
             "id": message_id,
             "connection_id": flow.id,
+            "protocol": protocol,
             "host": flow.request.pretty_host,
             "path": flow.request.path,
             "from_client": bool(message.from_client),
@@ -249,7 +257,10 @@ class WebSocketProxyAddon:
 
 def _encoded(content: bytes, is_text: bool) -> dict[str, str]:
     if is_text:
-        return {"content": content.decode("utf-8", errors="replace"), "encoding": "utf-8"}
+        try:
+            return {"content": content.decode("utf-8"), "encoding": "utf-8"}
+        except UnicodeDecodeError:
+            pass  # Keep malformed text payloads byte-exact in the viewer.
     return {"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"}
 
 

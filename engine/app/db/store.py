@@ -1451,11 +1451,12 @@ class FlowStore:
             cursor = self._conn.execute(
                 """INSERT INTO websocket_messages
                 (id, connection_id, host, path, from_client, is_text, timestamp,
-                 content, injected, dropped, paused)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 content, injected, dropped, paused, protocol)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (item["id"], item["connection_id"], item["host"], item["path"],
                  int(item["from_client"]), int(item["is_text"]), item["timestamp"],
-                 content, int(item["injected"]), int(item["dropped"]), int(item["paused"])),
+                 content, int(item["injected"]), int(item["dropped"]), int(item["paused"]),
+                 item.get("protocol")),
             )
             self._conn.commit()
             return int(cursor.lastrowid or 0)
@@ -1471,22 +1472,32 @@ class FlowStore:
             self._conn.commit()
 
     def page_websocket_messages(
-        self, *, limit: int = 200, before: int | None = None
+        self, *, limit: int = 200, before: int | None = None, query: str = ""
     ) -> dict[str, Any]:
         from ..addons.websocket_proxy import _encoded
 
+        conditions = []
+        params: list[Any] = []
+        if before is not None:
+            conditions.append("seq < ?")
+            params.append(before)
+        if query:
+            fields = ("host", "path", "protocol", "CAST(content AS TEXT)")
+            conditions.append("(" + " OR ".join(
+                f"instr(lower({field}), lower(?)) > 0" for field in fields
+            ) + ")")
+            params.extend([query] * len(fields))
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self._read_lock:
             rows = self._read_conn.execute(
-                "SELECT * FROM websocket_messages"
-                + (" WHERE seq < ?" if before is not None else "")
-                + " ORDER BY seq DESC LIMIT ?",
-                ((before,) if before is not None else ()) + (limit + 1,),
+                "SELECT * FROM websocket_messages" + where + " ORDER BY seq DESC LIMIT ?",
+                (*params, limit + 1),
             ).fetchall()
         items = []
         for row in rows[:limit]:
             raw = bytes(row["content"])
             item = {key: row[key] for key in (
-                "seq", "id", "connection_id", "host", "path", "timestamp"
+                "seq", "id", "connection_id", "host", "path", "timestamp", "protocol"
             )}
             item.update({key: bool(row[key]) for key in (
                 "from_client", "is_text", "injected", "dropped", "paused"

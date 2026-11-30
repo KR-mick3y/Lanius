@@ -1115,6 +1115,8 @@ def test_sqlite_backup_contains_raw_history_and_websockets(client, tmp_path) -> 
         assert conn.execute("SELECT content FROM websocket_messages WHERE id='ws1'").fetchone()[0] == b"\xff\x01frame"
     assert client.get("/api/websockets/messages/ws1/raw").content == b"\xff\x01frame"
     assert client.get("/api/websockets/messages?limit=1").json()["items"][0]["id"] == "ws1"
+    assert client.get("/api/websockets/messages?q=FRAME").json()["items"][0]["id"] == "ws1"
+    assert client.get("/api/websockets/messages?q=absent").json()["items"] == []
     assert client.delete("/api/websockets").status_code == 200
     assert client.get("/api/websockets/messages").json()["items"] == []
 

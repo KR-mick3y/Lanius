@@ -3,8 +3,23 @@
 The **WebSockets** view under Proxy records text and binary messages in both
 directions. Turn interception on for client messages, server messages, or both,
 then edit and forward or drop held messages. A captured message can also be
-edited and sent again to either side of its still-active connection. Binary
-messages are shown and edited as Base64 so their bytes are not corrupted.
+edited and sent again to either side of its still-active connection. Edit text
+directly or edit binary data as Base64. The payload view also offers Hex,
+Hexdump (offset, bytes and ASCII), and indented JSON for objects and arrays.
+Switching views preserves the editable payload. Hex views page through 4096
+bytes at a time.
+
+The Protocol column shows the subprotocol selected by the server, or a protocol
+identified from the connection path and application messages. New captures
+retain this information after restart. The viewer recognizes Engine.IO,
+Socket.IO, both GraphQL WebSocket dialects, STOMP, SignalR, Phoenix Channels,
+Pusher Channels, WAMP, MQTT and SIP. Select the protocol in the payload view
+for supported message formats. Binary attachments and opaque binary formats
+can be inspected individually in Hexdump.
+
+Enter a literal search term and press Enter to search the entire project's
+WebSocket history by host, path, protocol or payload text. Page through matches
+with the history controls. Clearing the search restores the full list.
 
 WebSocket message history is stored as raw bytes in the project database. The
 view loads 200 at a time and can page through all earlier messages after a

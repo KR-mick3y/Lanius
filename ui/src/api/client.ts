@@ -415,10 +415,13 @@ export function getWebSocketState(): Promise<WebSocketState> {
   return request('/api/websockets');
 }
 
-export function listWebSocketMessages(before?: number): Promise<{
+export function listWebSocketMessages(before?: number, query = ''): Promise<{
   items: WebSocketMessage[]; has_more: boolean; next_before: number | null;
 }> {
-  return request(`/api/websockets/messages?limit=200${before ? `&before=${before}` : ''}`);
+  const params = new URLSearchParams({ limit: '200' });
+  if (before !== undefined) params.set('before', String(before));
+  if (query) params.set('q', query);
+  return request(`/api/websockets/messages?${params}`);
 }
 
 export function patchWebSocketIntercept(

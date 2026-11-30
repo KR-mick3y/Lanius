@@ -211,6 +211,7 @@ export interface WebSocketConnection {
 }
 
 export interface WebSocketMessage {
+  protocol?: string | null;
   seq?: number;
   id: string;
   connection_id: string;

@@ -2357,8 +2357,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def websocket_messages(
         limit: int = Query(200, ge=1, le=1000),
         before: int | None = Query(None, ge=1),
+        q: str = "",
     ) -> dict[str, Any]:
-        return await asyncio.to_thread(store.page_websocket_messages, limit=limit, before=before)
+        return await asyncio.to_thread(store.page_websocket_messages, limit=limit, before=before, query=q)
 
     @app.get("/api/websockets/messages/{message_id}/raw")
     async def websocket_message_raw(message_id: str) -> Response:

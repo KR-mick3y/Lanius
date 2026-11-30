@@ -74,3 +74,47 @@ it('pages through persisted older messages', async () => {
   await user.click(screen.getByRole('button', { name: t('proxy.newerHistory') }));
   await screen.findByText('example.com/new');
 });
+
+it('inspects formatted and hex views without changing the repeat payload', async () => {
+  const user = userEvent.setup();
+  render(<WebSocketPanel />);
+  await user.click(await screen.findByText('example.com/socket'));
+  const editor = screen.getByRole('textbox');
+  await user.clear(editor);
+  await user.paste('{"n":9007199254740993}');
+  const views = screen.getByRole('combobox', { name: t('websocket.view') });
+  await user.selectOptions(views, 'json');
+  expect(screen.getByText(/"n": 9007199254740993/, { selector: 'pre' })).toBeTruthy();
+  await user.selectOptions(views, 'dump');
+  expect(screen.getByText(/00000000\s+7b 22 6e/, { selector: 'pre' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('websocket.repeat') }));
+  expect(repeated?.content).toBe('{"n":9007199254740993}');
+});
+
+it('searches stored history, pages within matches, and clears the filter', async () => {
+  const calls: URL[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    calls.push(url);
+    const term = url.searchParams.get('q');
+    const older = url.searchParams.has('before');
+    const path = term ? (older ? '/old-match' : '/match') : '/recent';
+    const item = { id: path, host: 'example.com', path, seq: older ? 1 : 8, content: 'a+b', encoding: 'utf-8' };
+    const data = url.pathname.endsWith('/messages')
+      ? { items: [item], has_more: !older, next_before: item.seq }
+      : { messages: [item], connections: [] };
+    return { ok: true, status: 200, json: async () => data } as Response;
+  }));
+  const user = userEvent.setup();
+  render(<WebSocketPanel />);
+  await screen.findByText('example.com/recent');
+  const input = screen.getByRole('searchbox');
+  await user.type(input, 'a+b{Enter}');
+  await screen.findByText('example.com/match');
+  await user.click(screen.getByRole('button', { name: t('proxy.olderHistory') }));
+  await screen.findByText('example.com/old-match');
+  expect(calls.at(-1)?.searchParams.get('q')).toBe('a+b');
+  expect(calls.at(-1)?.searchParams.get('before')).toBe('8');
+  await user.clear(input);
+  await screen.findByText('example.com/recent');
+});

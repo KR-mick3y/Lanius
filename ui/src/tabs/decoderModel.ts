@@ -65,11 +65,11 @@ export function looksBinary(value: string): boolean {
 }
 
 /** A hex + ASCII dump, the way a hex editor shows it. */
-export function toHexDump(value: string, width = 16): string {
-  const bytes = Array.from(new TextEncoder().encode(value));
+export function toHexDump(value: string | Uint8Array, width = 16, startOffset = 0): string {
+  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
   const lines: string[] = [];
   for (let offset = 0; offset < bytes.length; offset += width) {
-    const slice = bytes.slice(offset, offset + width);
+    const slice = Array.from(bytes.subarray(offset, offset + width));
     const hex = slice
       .map((b) => b.toString(16).padStart(2, '0'))
       .join(' ')
@@ -77,7 +77,7 @@ export function toHexDump(value: string, width = 16): string {
     const ascii = slice
       .map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : '.'))
       .join('');
-    lines.push(`${offset.toString(16).padStart(8, '0')}  ${hex}  ${ascii}`);
+    lines.push(`${(startOffset + offset).toString(16).padStart(8, '0')}  ${hex}  ${ascii}`);
   }
   return lines.join('\n');
 }

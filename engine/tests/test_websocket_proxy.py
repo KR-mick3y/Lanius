@@ -156,4 +156,43 @@ def test_websocket_history_pages_beyond_old_memory_limit(tmp_path) -> None:
         before = page["next_before"]
     assert len(seen) == 2005
     assert seen[0] == "2004" and seen[-1] == "0"
+    matches = store.page_websocket_messages(limit=1, query="MESSAGE 12")
+    assert matches["items"][0]["id"] == "1299"
+    older = store.page_websocket_messages(limit=1, query="MESSAGE 12", before=matches["next_before"])
+    assert older["items"][0]["id"] == "1298"
+    assert store.page_websocket_messages(query="%")["items"] == []
     store.close()
+
+
+@pytest.mark.asyncio
+async def test_protocol_and_malformed_text_survive_history_search(tmp_path):
+    store = FlowStore(tmp_path / "protocol.sqlite")
+    try:
+        addon = WebSocketProxyAddon(EventBroker(), store=store)
+        flow = websocket_flow()
+        flow.request.headers["Sec-WebSocket-Protocol"] = "other, graphql-transport-ws"
+        flow.response.headers["Sec-WebSocket-Protocol"] = "graphql-transport-ws"
+        flow.websocket.messages.append(WebSocketMessage(1, True, b"\xff\x00"))
+        await addon.websocket_message(flow)
+        [record] = store.page_websocket_messages(query="GraphQL")["items"]
+        assert record["protocol"] == "graphql-transport-ws"
+        assert (record["encoding"], record["content"], record["is_text"]) == ("base64", "/wA=", True)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(("path", "first", "expected"), [
+    ("/ws?transport=websocket&EIO=4", b'42["chat",1]', "Socket.IO"),
+    ("/ws?transport=websocket&EIO=4", b'2', "Engine.IO"),
+    ("/ws", b'{"protocol":"json","version":1}\x1e', "SignalR/json"),
+    ("/ws", b'{"event":"pusher:connection_established"}', "Pusher Channels"),
+    ("/ws", b'["1","2","room","phx_join",{}]', "Phoenix Channels"),
+    ("/ws", b'STOMP\naccept-version:1.2\n\n\x00', "STOMP"),
+    ("/ws", b'42["chat",1]', None),
+])
+def test_handshake_detection_persists_for_connection(path, first, expected):
+    flow = websocket_flow()
+    flow.request.path = path
+    for content in (first, b"{}"):
+        record = WebSocketProxyAddon._message(flow, "m", WebSocketMessage(1, True, content), paused=False)
+        assert record["protocol"] == expected

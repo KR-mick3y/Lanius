@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   clearWebSocketMessages,
@@ -18,7 +18,24 @@ import type {
 import { errorMessage, renderMessage, useT, type Message } from '../i18n';
 import { ResizableFillCell, ResizableFillHeader, ResizableHeader, ResizableTable, useResizableColumns } from './ResizableColumns';
 import { Split } from './Split';
-import { UndoableTextarea } from './UndoableText';
+import { WebSocketPayloadView } from './WebSocketPayloadView';
+import { payloadBytes } from './websocketPayload';
+
+// SQLite lower() folds ASCII. Use the same literal matching for incoming messages.
+function matchesSearch(message: WebSocketMessage, query: string) {
+  if (!query) return true;
+  const fold = (value: string) => value.replace(/[A-Z]/g, ch => ch.toLowerCase());
+  const needle = fold(query);
+  if ([message.host, message.path, message.protocol ?? ''].some(value => fold(value).includes(needle))) return true;
+  const body = message.encoding === 'utf-8' ? message.content
+    : new TextDecoder().decode(payloadBytes(message.content, message.encoding) ?? new Uint8Array());
+  return fold(body).includes(needle);
+}
+
+function mergeHead(incoming: WebSocketMessage[], stored: WebSocketMessage[]) {
+  const ids = new Set(incoming.map(item => item.id));
+  return [...incoming, ...stored.filter(item => !ids.has(item.id))];
+}
 
 const DEFAULT_RULES: WebSocketInterceptRules = {
   enabled: false,
@@ -28,7 +45,7 @@ const DEFAULT_RULES: WebSocketInterceptRules = {
 
 export function WebSocketPanel() {
   const t = useT();
-  const columns = useResizableColumns('lanius.columns.websocket', [110, 300, 80, 100]);
+  const columns = useResizableColumns('lanius.columns.websocket', [110, 300, 80, 100, 150]);
   const [rules, setRules] = useState(DEFAULT_RULES);
   const [connections, setConnections] = useState<WebSocketConnection[]>([]);
   const [messages, setMessages] = useState<WebSocketMessage[]>([]);
@@ -37,9 +54,12 @@ export function WebSocketPanel() {
   const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState('');
+  const requestId = useRef(0);
+  const pending = useRef<{ query: string; items: WebSocketMessage[] } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [content, setContent] = useState('');
-  const [toClient, setToClient] = useState(false);
+  const [draft, setDraft] = useState<{ id: string; content?: string; toClient?: boolean } | null>(null);
   const [error, setError] = useState<Message | null>(null);
   const selected = useMemo(
     () => messages.find((message) => message.id === selectedId) ?? null,
@@ -48,24 +68,30 @@ export function WebSocketPanel() {
   const active = selected
     ? connections.some((connection) => connection.id === selected.connection_id && connection.active)
     : false;
+  if (draft && draft.id !== selectedId) setDraft(null);
+  const content = draft?.content ?? selected?.content ?? '';
+  const toClient = draft?.toClient ?? !selected?.from_client;
 
   useEffect(() => {
+    const initial = ++requestId.current;
+    pending.current = { query: '', items: [] };
+    let mounted = true;
     getWebSocketState()
       .then((state) => {
+        if (!mounted) return;
         setRules(state.rules ?? DEFAULT_RULES);
         setConnections(state.connections ?? []);
-        setMessages([...(state.messages ?? [])].reverse());
-        setHasMore(state.has_more ?? false);
-        setNextBefore(state.next_before ?? null);
+        if (initial !== requestId.current) return;
+        const all = mergeHead(pending.current?.items ?? [], [...(state.messages ?? [])].reverse());
+        const head = all.slice(0, 200);
+        setMessages(head);
+        setHasMore(all.length > 200 || !!state.has_more);
+        setNextBefore(head.at(-1)?.seq ?? state.next_before ?? null);
       })
-      .catch((err) => setError(errorMessage(err)));
+      .catch((err) => { if (mounted && initial === requestId.current) setError(errorMessage(err)); })
+      .finally(() => { if (initial === requestId.current) pending.current = null; });
+    return () => { mounted = false; };
   }, []);
-
-  useEffect(() => {
-    if (!selected) return;
-    setContent(selected.content);
-    setToClient(!selected.from_client);
-  }, [selected]);
 
   useEffect(
     () =>
@@ -81,7 +107,10 @@ export function WebSocketPanel() {
               return;
             case 'websocket.message':
             case 'websocket.intercepted':
-              if (page === 0) {
+              if (pending.current && matchesSearch(event.data, pending.current.query)) {
+                pending.current.items = [event.data, ...pending.current.items].slice(0, 201);
+              }
+              if (page === 0 && matchesSearch(event.data, query)) {
                 setMessages((current) => {
                   const next = [event.data, ...current.filter((item) => item.id !== event.data.id)].slice(0, 200);
                   if (current.length >= 200) setHasMore(true);
@@ -92,6 +121,10 @@ export function WebSocketPanel() {
               }
               return;
             case 'websocket.resolved':
+              if (pending.current) {
+                pending.current.items = pending.current.items.map(message => message.id === event.data.id
+                  ? { ...message, paused: false, dropped: event.data.action === 'drop' } : message);
+              }
               setMessages((current) =>
                 current.map((message) =>
                   message.id === event.data.id
@@ -108,6 +141,9 @@ export function WebSocketPanel() {
               setRules(event.data);
               return;
             case 'websocket.cleared':
+              ++requestId.current;
+              pending.current = null;
+              setPageLoading(false);
               setMessages([]);
               setSelectedId(null);
               setPage(0);
@@ -120,23 +156,33 @@ export function WebSocketPanel() {
           }
         },
       }),
-    [page],
+    [page, query],
   );
 
-  const loadPage = async (start: number | undefined, target: number) => {
+  const loadPage = async (start: number | undefined, target: number, search = query) => {
+    const id = ++requestId.current;
+    pending.current = target === 0 ? { query: search, items: [] } : null;
     setPageLoading(true);
     try {
-      const result = await listWebSocketMessages(start);
-      setMessages(result.items);
-      setHasMore(result.has_more);
-      setNextBefore(result.next_before);
+      const result = await listWebSocketMessages(start, search);
+      if (requestId.current !== id) return;
+      const all = mergeHead(pending.current?.items ?? [], result.items);
+      const items = all.slice(0, 200);
+      setMessages(items);
+      setHasMore(all.length > 200 || result.has_more);
+      setNextBefore(items.at(-1)?.seq ?? result.next_before);
+      setQuery(search);
+      if (target === 0) setPageStarts([undefined]);
       setPage(target);
-      setSelectedId(result.items[0]?.id ?? null);
+      setSelectedId(items[0]?.id ?? null);
       setError(null);
     } catch (err) {
-      setError(errorMessage(err));
+      if (requestId.current === id) setError(errorMessage(err));
     } finally {
-      setPageLoading(false);
+      if (requestId.current === id) {
+        pending.current = null;
+        setPageLoading(false);
+      }
     }
   };
 
@@ -166,7 +212,8 @@ export function WebSocketPanel() {
     if (!selected) return;
     try {
       await forwardWebSocketMessage(selected.id, content, selected.encoding);
-      setMessages((current) => current.map((item) => item.id === selected.id ? { ...item, content, paused: false } : item));
+      const edited = { ...selected, content, paused: false, size: payloadBytes(content, selected.encoding)?.length ?? selected.size };
+      setMessages(current => current.map(item => item.id === selected.id ? edited : item).filter(item => matchesSearch(item, query)));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -213,6 +260,17 @@ export function WebSocketPanel() {
         <button type="button" onClick={() => void clearWebSocketMessages()}>{t('common.clear')}</button>
       </div>
       {error && <div className="banner error">{renderMessage(error, t)}</div>}
+      <form className="websocket-search" onSubmit={event => {
+        event.preventDefault();
+        void loadPage(undefined, 0, searchInput);
+      }}>
+        <input type="search" value={searchInput} aria-label={t('websocket.searchHint')}
+          placeholder={t('websocket.searchHint')} onChange={event => {
+            setSearchInput(event.target.value);
+            if (!event.target.value) void loadPage(undefined, 0, '');
+          }} />
+        <button type="submit">{t('websocket.search')}</button>
+      </form>
       <Split
         direction="horizontal"
         storageKey="lanius.split.websocket"
@@ -220,7 +278,7 @@ export function WebSocketPanel() {
         first={<div className="websocket-list">
           <ResizableTable columns={columns} className="websocket-table">
             <thead><tr>
-              {[t('websocket.direction'), t('flow.host'), t('flow.size'), t('common.status')].map((label, index) => (
+              {[t('websocket.direction'), t('flow.host'), t('flow.size'), t('common.status'), t('websocket.protocol')].map((label, index) => (
                 <ResizableHeader key={index} label={label} index={index} columns={columns} resizeLabel={t('table.resizeColumn', { column: label })} />
               ))}
               <ResizableFillHeader />
@@ -232,12 +290,13 @@ export function WebSocketPanel() {
                   <td className="mono">{message.host}{message.path}</td>
                   <td>{message.size}</td>
                   <td>{message.paused ? t('websocket.held') : message.dropped ? t('websocket.dropped') : message.injected ? t('websocket.repeated') : ''}</td>
+                  <td>{message.protocol ?? '—'}</td>
                   <ResizableFillCell />
                 </tr>
               ))}
             </tbody>
           </ResizableTable>
-          {messages.length === 0 && <p className="muted websocket-empty">{t('websocket.empty')}</p>}
+          {messages.length === 0 && <p className="muted websocket-empty">{t(query ? 'websocket.noMatches' : 'websocket.empty')}</p>}
           <div className="history-pages">
             <button type="button" disabled={page === 0 || pageLoading} onClick={newer}>{t('proxy.newerHistory')}</button>
             <span>{t('proxy.historyPageLabel')} {page + 1}</span>
@@ -248,18 +307,19 @@ export function WebSocketPanel() {
           {selected ? (
             <>
               <div className="websocket-editor-head">
-                <select aria-label={t('websocket.direction')} value={toClient ? 'client' : 'server'} onChange={(event) => setToClient(event.target.value === 'client')}>
+                <select aria-label={t('websocket.direction')} value={toClient ? 'client' : 'server'} onChange={(event) =>
+                  setDraft({ ...draft, id: selected.id, toClient: event.target.value === 'client' })}>
                   <option value="server">{t('detail.toServer')}</option>
                   <option value="client">{t('detail.toClient')}</option>
                 </select>
-                <span className="muted">{selected.is_text ? t('websocket.text') : t('websocket.binary')}</span>
+                <span className="muted">{selected.protocol ?? (selected.is_text ? t('websocket.text') : t('websocket.binary'))}</span>
                 <span className="spacer" />
                 {selected.paused && <button type="button" onClick={() => void forward()}>{t('intercept.forward')}</button>}
                 {selected.paused && <button type="button" className="danger" onClick={() => void drop()}>{t('intercept.drop')}</button>}
                 <button type="button" disabled={!active} onClick={() => void repeat()}>{t('websocket.repeat')}</button>
               </div>
-              <UndoableTextarea className="mono" value={content}
-                historyKey={selected.id} spellCheck={false} onValueChange={setContent} />
+              <WebSocketPayloadView key={selected.id} message={selected} content={content}
+                onChange={value => setDraft({ ...draft, id: selected.id, content: value })} />
             </>
           ) : <p className="muted">{t('websocket.select')}</p>}
         </div>}
