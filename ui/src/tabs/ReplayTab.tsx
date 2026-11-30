@@ -56,13 +56,13 @@ import { errorMessage, msg, rawMsg, renderMessage, useT } from '../i18n';
 import { sendTextToFuzzer } from './fuzzerStore';
 import { notifyRequestTransferred } from '../requestTransfers';
 import { useShortcut } from '../useShortcut';
+import { withShortcut } from '../shortcuts';
 import { UndoableInput } from '../components/UndoableText';
 import { EditableTabTitle } from '../components/EditableTabTitle';
 import { useTabDragReorder } from '../components/useTabDragReorder';
 import { useToast } from '../components/Toast';
 import { RequestShareButtons } from '../components/RequestShareButtons';
-import { copyTextToClipboard, notifyClipboardError, readClipboardText } from '../clipboard';
-import { decodeSharedRequest, encodeSharedRequest } from '../requestShare';
+import { useRequestShare } from '../components/useRequestShare';
 
 const CLOSE_UNDO_MS = 8000;
 
@@ -72,12 +72,6 @@ function requestUrl(tab: Pick<ReplayTab, 'url' | 'text'>): string | null {
   } catch {
     return null;
   }
-}
-
-/** "GET /path" from the request line, the way captured tabs are named. */
-function requestLineTitle(text: string): string | null {
-  const [method, target] = text.split(/\r?\n/, 1)[0].trim().split(/\s+/);
-  return method && target ? `${method} ${target}` : null;
 }
 
 function redirectFor(
@@ -165,39 +159,14 @@ export function ReplayTabView() {
   };
   const closeTab = (id: string) => closeReplayTabs([id]);
 
+  const { exportRequest, importRequest } = useRequestShare();
   const exportActive = () => {
     if (!active) return;
-    copyTextToClipboard(
-      encodeSharedRequest({
-        url: active.url, text: active.text, httpMode: active.httpMode ?? null, title: active.title,
-      }),
-      t('replay.exported'),
-    );
-  };
-
-  // A new tab, never the current one: importing must not discard a draft.
-  const importFromClipboard = async () => {
-    let clipboard: string;
-    try {
-      clipboard = await readClipboardText();
-    } catch (err) {
-      notifyClipboardError(err);
-      return;
-    }
-    const shared = decodeSharedRequest(clipboard);
-    if (!shared) {
-      showToast({ id: 'replay-import', message: t('replay.importInvalid'), tone: 'error' });
-      return;
-    }
-    addTab({
-      ...emptyTab(),
-      url: shared.url,
-      text: shared.text,
-      httpMode: shared.httpMode,
-      title: shared.title ?? requestLineTitle(shared.text) ?? t('replay.importedTitle'),
+    exportRequest({
+      url: active.url, text: active.text, httpMode: active.httpMode ?? null, title: active.title,
     });
-    showToast({ id: 'replay-import', message: t('replay.imported'), category: 'replay' });
   };
+  const importFromClipboard = () => void importRequest();
 
   const selectRelativeTab = (step: number) => {
     if (!active || tabs.length < 2) return;
@@ -278,7 +247,7 @@ export function ReplayTabView() {
       after: [
         {
           label: t('replay.export'),
-          shortcutId: 'replay.export',
+          shortcutId: 'request.export',
           separator: true,
           disabled: !active,
           onSelect: exportActive,
@@ -286,7 +255,7 @@ export function ReplayTabView() {
         {
           label: t('replay.import'),
           shortcutId: 'replay.import',
-          onSelect: () => void importFromClipboard(),
+          onSelect: importFromClipboard,
         },
       ],
     }),
@@ -431,8 +400,8 @@ export function ReplayTabView() {
   useShortcut('request.sendToFuzzer', () => {
     if (active) sendTextToFuzzer(active.url, active.text, active.httpMode);
   }, Boolean(active));
-  useShortcut('replay.export', exportActive, Boolean(active));
-  useShortcut('replay.import', () => void importFromClipboard());
+  useShortcut('request.export', exportActive, Boolean(active));
+  useShortcut('replay.import', importFromClipboard);
   useShortcut('replay.new', createTab);
   useShortcut('replay.duplicate', () => {
     if (active) duplicateTab(active);
@@ -464,7 +433,7 @@ export function ReplayTabView() {
           enableFindReplace
           extraControls={<RequestShareButtons
             onExport={exportActive}
-            onImport={() => void importFromClipboard()}
+            onImport={importFromClipboard}
           />}
         />}
         second={<ResponseInspector
@@ -532,13 +501,19 @@ export function ReplayTabView() {
               type="button"
               className="close"
               aria-label={t('replay.closeTab', { title: tab.title })}
+              title={withShortcut(t('menu.closeTab'), 'replay.close')}
               onClick={() => closeTab(tab.id)}
             >
               ×
             </button>
           </div>
         ))}
-        <button className="new-tab" onClick={createTab}>
+        <button
+          className="new-tab"
+          onClick={createTab}
+          aria-label={t('shortcuts.replayNew')}
+          title={withShortcut(t('shortcuts.replayNew'), 'replay.new')}
+        >
           +
         </button>
         <ContextMenu
@@ -595,6 +570,7 @@ export function ReplayTabView() {
             {(active.history?.length ?? 0) > 0 && (
               <div className="replay-history-controls" role="group" aria-label={t('replay.history')}>
                 <button type="button" aria-label={t('replay.previousHistory')}
+                  title={t('replay.previousHistory')}
                   disabled={!canStepReplayHistory(active, -1)}
                   onClick={() => stepReplayHistory(active.id, -1)}>‹</button>
                 <span className="mono">
@@ -606,6 +582,7 @@ export function ReplayTabView() {
                       })}
                 </span>
                 <button type="button" aria-label={t('replay.nextHistory')}
+                  title={t('replay.nextHistory')}
                   disabled={!canStepReplayHistory(active, 1)}
                   onClick={() => stepReplayHistory(active.id, 1)}>›</button>
               </div>

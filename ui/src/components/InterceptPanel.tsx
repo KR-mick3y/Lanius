@@ -5,6 +5,8 @@ import type { FlowFilters, FlowSummary, InterceptRules, PausedFlow } from '../ap
 import { editsFromText, parseRequest, renderPaused, renderPausedVariant, renderRequest } from '../tabs/interceptModel';
 import { errorMessage, rawMsg, renderMessage, useT, type Message } from '../i18n';
 import { sendTextToReplay } from '../tabs/replayStore';
+import { RequestShareButtons } from './RequestShareButtons';
+import { useRequestShare } from './useRequestShare';
 import { originOf } from '../tabs/replayModel';
 import { sendTextToFuzzer } from '../tabs/fuzzerStore';
 import { flowMenuItems, flowUrl } from '../tabs/flowMenu';
@@ -321,7 +323,21 @@ export function InterceptPanel({
       });
     } else onToggle({ enabled: !rules.enabled });
   };
+  const { exportRequest } = useRequestShare();
+  // What Send to Replay would take: the draft while a request is held, the
+  // request behind it while its response is.
+  const exportHeld = () => {
+    if (!currentRequest) return;
+    const { flow } = heldRequest(currentRequest);
+    exportRequest({
+      url: originOf(flow),
+      text: currentRequest.requestText,
+      httpMode: null,
+      title: `${flow.method} ${flow.path ?? '/'}`,
+    });
+  };
   useShortcuts({
+    'request.export': exportHeld,
     'request.sendToReplay': () => {
       if (currentRequest) sendHeldToReplay(heldRequest(currentRequest).flow, currentRequest.requestText);
     },
@@ -483,6 +499,7 @@ export function InterceptPanel({
                     <span className="spacer" />
                     {stage !== 'modified' && <span className="muted">{t('intercept.readOnly')}</span>}
                     {dirty && <span className="muted">{t('intercept.forwardUsesModified')}</span>}
+                    <RequestShareButtons onExport={exportHeld} />
                   </div>
                   {pluginView ? <div className="intercept-editor-shell">
                     <PluginMessageView

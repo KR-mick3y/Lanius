@@ -37,7 +37,10 @@ request, its target URL, HTTP version choice and tab title to the clipboard as
 from the clipboard and opens it in a new tab without sending it, so the current
 draft is never replaced. Responses and send history are not included. Both are
 also in the editor's context menu and have shortcuts under
-**Settings > Shortcuts**.
+**Settings > Shortcuts**. Export is also on the request pane of
+[HTTP history](proxy.md) and in [Intercept](intercept.md), where it copies the
+complete captured request or the held draft. Import is only in Replay, since a
+request can only be opened there.
 
 Use the HTTP version selector beside the target URL to inherit the project
 default or choose Auto, forced HTTP/1.0, HTTP/1.1, or HTTP/2. The choice is saved

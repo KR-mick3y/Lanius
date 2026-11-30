@@ -4,10 +4,13 @@ import { getFlow, getFlowBodyPreview, getReplayRequest } from '../api/client';
 import type { FlowDetail, FlowSummary, RequestVariant } from '../api/types';
 import { formatUrl, formatBytes } from '../tabs/proxyModel';
 import { sendToReplay } from '../tabs/replayStore';
+import { tabFromFlow } from '../tabs/replayModel';
 import { sendToFuzzer } from '../tabs/fuzzerStore';
 import { ContextMenu, useContextMenu } from './ContextMenu';
 import { UpstreamError } from './UpstreamError';
 import { requestMenuItems } from './requestMenu';
+import { RequestShareButtons } from './RequestShareButtons';
+import { useRequestShare } from './useRequestShare';
 import { useAddRequestScopeRule } from './requestScope';
 import { Split } from './Split';
 import { InspectorPanel } from './InspectorPanel';
@@ -155,6 +158,7 @@ function Half({
   rawBodySide,
   pluginViews = [],
   side,
+  extraControls,
 }: {
   title: string;
   note?: string | null;
@@ -202,6 +206,8 @@ function Half({
   /** Plugin views for this side; their keys are already in `views`. */
   pluginViews?: PluginMessageViewContribution[];
   side: 'request' | 'response';
+  /** Buttons for this pane, beside its find button. */
+  extraControls?: React.ReactNode;
 }) {
   const [findOpen, setFindOpen] = useState(false);
   const [showLineEndings, setShowLineEndings] = useState(false);
@@ -349,6 +355,7 @@ function Half({
           ))}
           <PluginViewTabs views={pluginViews} active={view} onSelect={onView} />
         </div>
+        {extraControls}
         <button type="button" className="detail-find-toggle" onClick={openFind} aria-label={t('detail.findIn', { pane: title })} title={t('detail.findShortcut')} aria-expanded={findOpen}>⌕</button>
       </div>
       {findOpen && <div className="detail-find-bar">
@@ -612,9 +619,19 @@ export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitSt
     sendToReplay(selected, loaded);
     onSentToReplay?.();
   };
+  const { exportRequest } = useRequestShare();
+  // The same complete request Send to Replay takes, not the masked view.
+  const exportFlow = (selected: FlowSummary | null) => {
+    if (selected?.type !== 'http') return;
+    sendRequest(selected, (captured, loaded) => {
+      const tab = tabFromFlow(captured, loaded);
+      exportRequest({ url: tab.url, text: tab.text, httpMode: null, title: tab.title });
+    });
+  };
   useShortcuts({
     'request.sendToReplay': () => sendRequest(flow, openInReplay),
     'request.sendToFuzzer': () => sendRequest(flow, sendToFuzzer),
+    'request.export': () => exportFlow(flow),
   }, Boolean(flow));
 
   if (!flow) {
@@ -680,6 +697,15 @@ export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitSt
     },
     copyAs: codegen.buildMenu({ flow_id: menuFlow.id }),
     pluginActions: pluginMenu,
+    after: [
+      {
+        label: t('replay.export'),
+        shortcutId: 'request.export',
+        separator: true,
+        disabled: menuFlow.type !== 'http',
+        onSelect: () => exportFlow(menu.target?.flow ?? null),
+      },
+    ],
     before: [{
       label: t('editor.copy'),
       disabled: !menu.target?.selection,
@@ -758,6 +784,7 @@ export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitSt
       onRequestStage={variants ? setRequestStage : undefined}
       onContextMenu={(event) => openMenu(event, 'request')}
       http={!isTcp}
+      extraControls={isTcp ? null : <RequestShareButtons onExport={() => exportFlow(flow)} />}
       t={t}
       onActivate={activateRequest}
       isActive={isRequestActive}

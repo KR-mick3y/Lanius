@@ -8,6 +8,7 @@ import { syncApiBaseWithShell } from './api/client'
 import { ToastProvider } from './components/Toast'
 import { installExternalLinks } from './externalLinks'
 import { installErrorReporting } from './errorReporting'
+import { installTitleTooltips } from './titleTooltips'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
 // Before the first paint: otherwise the window flashes the default theme
@@ -16,6 +17,9 @@ apply(load())
 
 // The desktop webview would otherwise ignore target="_blank" links.
 installExternalLinks()
+
+// The desktop webview would otherwise not show `title` tooltips.
+installTitleTooltips()
 
 // Errors are recorded locally so they can be attached to a bug report.
 installErrorReporting()

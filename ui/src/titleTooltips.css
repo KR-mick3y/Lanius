@@ -1,0 +1,16 @@
+.title-tooltip {
+  position: fixed;
+  z-index: 2000;
+  max-width: 320px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-alt);
+  box-shadow: 0 4px 12px var(--shadow);
+  color: var(--fg);
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

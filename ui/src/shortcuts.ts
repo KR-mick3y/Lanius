@@ -76,6 +76,13 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     defaults: defaultFor('KeyI'),
   },
   {
+    id: 'request.export',
+    category: 'general',
+    label: 'replay.export',
+    description: 'replay.exportHelp',
+    defaults: defaultFor('KeyE', { alt: true }),
+  },
+  {
     id: 'intercept.toggle',
     category: 'general',
     label: 'shortcuts.toggleIntercept',
@@ -131,13 +138,6 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     category: 'replay',
     label: 'shortcuts.replayDuplicate',
     defaults: defaultFor('KeyU', { alt: true }),
-  },
-  {
-    id: 'replay.export',
-    category: 'replay',
-    label: 'replay.export',
-    description: 'replay.exportHelp',
-    defaults: defaultFor('KeyE', { alt: true }),
   },
   {
     id: 'replay.import',
@@ -328,6 +328,12 @@ export function formatShortcut(
     binding.meta ? 'Meta' : '',
     key,
   ].filter(Boolean).join('+');
+}
+
+/** A label followed by its shortcut, for tooltips: "Export (⌥E)". */
+export function withShortcut(label: string, id: string): string {
+  const binding = getShortcut(id);
+  return binding ? `${label} (${formatShortcut(binding)})` : label;
 }
 
 function keyLabel(code: string): string {

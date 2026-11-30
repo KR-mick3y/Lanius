@@ -9,6 +9,7 @@ import { FlowDetailView } from './FlowDetail';
 import { toHex } from './bodyFormat';
 import type { FlowSummary } from '../api/types';
 import { getTabs, resetTabs } from '../tabs/replayStore';
+import { decodeSharedRequest } from '../requestShare';
 import { getFuzzerWorkspace, resetTarget, subscribeTarget, type FuzzerTarget } from '../tabs/fuzzerStore';
 
 const httpFlow: FlowSummary = {
@@ -267,6 +268,28 @@ describe('FlowDetailView', () => {
     expect(sent.target?.template).toBe(getTabs()[0].text.replace(/\r\n/g, '\n'));
     expect(sent.target?.url).toBe('https://api.test');
     expect(screen.getByText(t('toast.requestTransferred', { tool: 'Fuzzer' }))).toBeTruthy();
+  });
+
+  it('exports the complete request, with no import into history', async () => {
+    const user = userEvent.setup();
+    render(<FlowDetailView flow={codeFlow} />);
+    await waitFor(() => expect(bodyText(1)).toBe('const answer = 42;'));
+
+    await user.click(screen.getByRole('button', { name: t('replay.export') }));
+    expect(await screen.findByText(t('replay.exported'))).toBeTruthy();
+    const shared = decodeSharedRequest(await navigator.clipboard.readText());
+    expect(shared?.url).toBe('https://api.test');
+    expect(shared?.title).toBe('POST /x');
+    expect(shared?.text).toContain('<main class="card">Hi</main>');
+    expect(getTabs()).toHaveLength(0);
+    // Nothing can be imported into captured history.
+    expect(screen.queryByRole('button', { name: t('replay.import') })).toBeNull();
+  });
+
+  it('offers no export for a raw TCP stream', async () => {
+    render(<FlowDetailView flow={tcpFlow} />);
+    await waitFor(() => expect(half(0)?.textContent).toContain('HELLO'));
+    expect(screen.queryByRole('button', { name: t('replay.export') })).toBeNull();
   });
 
   describe.each(['Replay', 'Fuzzer'] as const)('sending unmasked requests to %s', (tool) => {

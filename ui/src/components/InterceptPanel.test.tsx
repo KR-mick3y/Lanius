@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InterceptPanel } from './InterceptPanel';
 import type { InterceptRules, PausedFlow } from '../api/types';
 import { getTabs, resetTabs } from '../tabs/replayStore';
+import { decodeSharedRequest } from '../requestShare';
 import { resetTarget, subscribeTarget, type FuzzerTarget } from '../tabs/fuzzerStore';
 import { resetShortcut, saveShortcut } from '../shortcuts';
 
@@ -75,6 +76,22 @@ describe('InterceptPanel', () => {
     unsubscribe();
     expect(sent.target).toMatchObject({ url: 'http://example.com', template: draft });
     expect(screen.getByText(t('toast.requestTransferred', { tool: 'Fuzzer' }))).toBeTruthy();
+    expect(calls.some(({ url }) => url.includes('/forward'))).toBe(false);
+  });
+
+  it('exports the held draft without forwarding it, with no import into Intercept', async () => {
+    const user = userEvent.setup();
+    render(<InterceptPanel rules={rules} paused={[pausedFlow]} onToggle={() => {}} onResolved={() => {}} />);
+    const draft = 'POST /edited HTTP/1.1\nHost: example.com\n\nchanged';
+    fireEvent.change(editorEl(), { target: { value: draft } });
+
+    await user.click(screen.getByRole('button', { name: t('replay.export') }));
+    expect(await screen.findByText(t('replay.exported'))).toBeTruthy();
+    const shared = decodeSharedRequest(await navigator.clipboard.readText());
+    expect(shared).toMatchObject({ url: 'http://example.com', text: draft, title: 'POST /edited' });
+
+    expect(screen.queryByRole('button', { name: t('replay.import') })).toBeNull();
+    expect(getTabs()).toHaveLength(0);
     expect(calls.some(({ url }) => url.includes('/forward'))).toBe(false);
   });
 

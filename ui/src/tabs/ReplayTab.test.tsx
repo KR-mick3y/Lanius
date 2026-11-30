@@ -144,7 +144,7 @@ describe('ReplayTab', () => {
   it('creates a new empty tab with +', async () => {
     const user = userEvent.setup();
     render(<ReplayTabView />);
-    await user.click(screen.getByRole('button', { name: '+' }));
+    await user.click(screen.getByRole('button', { name: t('shortcuts.replayNew') }));
     expect(editor().value).toContain('GET / HTTP/1.1');
   });
 
