@@ -100,10 +100,16 @@ it('shows what the engine is doing while a project starts', async () => {
   await user.click(screen.getByRole('button', { name: t('startup.tempStart') }));
   expect(screen.getByRole('status', { name: t('startup.progress.launching') })).toBeTruthy();
 
-  progress = { stage: 'migrating', version: 16, target: 16, elapsed_ms: 4200 };
+  progress = {
+    stage: 'migrating', version: 16, target: 16,
+    completed: 40, total: 100, elapsed_ms: 4200,
+  };
   const migrating = t('startup.progress.migrating', { version: '16', target: '16' });
   expect(await screen.findByRole('status', { name: migrating })).toBeTruthy();
   expect(screen.getByText(t('startup.progress.elapsed', { seconds: '4' }))).toBeTruthy();
+  expect(screen.getByText(t('startup.progress.migratingRows', {
+    completed: '40', total: '100',
+  }))).toBeTruthy();
   expect(screen.getByText(t('startup.progress.migratingHelp'))).toBeTruthy();
 
   finish({ id: 'temp', name: 'Temporary project', temporary: true, dbPath: '/tmp/t.sqlite', lastOpened: 0 });

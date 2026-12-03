@@ -7,7 +7,7 @@ import threading
 import sqlite3
 import pytest
 
-from app.db import history_index
+from app.db import history_index, schema
 from app.db.schema import SCHEMA_VERSION, _MIGRATIONS, migrate
 from app.db.endpoint_index import register_functions as register_endpoint_functions
 from app.db.store import FlowRecord, FlowStore, RequestSnapshot
@@ -543,6 +543,98 @@ def test_url_search_reindexes_existing_history(tmp_path) -> None:
         )["items"]] == ["old"]
     finally:
         upgraded.close()
+
+
+def test_url_search_reindex_resumes_after_a_committed_batch(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "interrupted-search.sqlite"
+    store = FlowStore(path)
+    for number in range(1, 6):
+        store.upsert(make_record(
+            f"old-{number}", host="resume.test", path=f"/item/{number}"
+        ))
+    store.close()
+
+    conn = sqlite3.connect(path)
+    conn.execute("DELETE FROM flow_search")
+    conn.execute(
+        "INSERT INTO flow_search(rowid, text) SELECT rowid, 'legacy text' FROM flows"
+    )
+    conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
+    conn.execute("PRAGMA user_version = 18")
+    conn.commit()
+
+    monkeypatch.setattr(schema, "_SEARCH_REINDEX_BATCH_SIZE", 2)
+    reindex_chunk = schema._reindex_search_chunk
+
+    def stop_after_first_batch(db, first_rowid, through_rowid):
+        reindex_chunk(db, first_rowid, through_rowid)
+        raise RuntimeError("simulated process stop")
+
+    monkeypatch.setattr(schema, "_reindex_search_chunk", stop_after_first_batch)
+    with pytest.raises(RuntimeError, match="simulated process stop"):
+        schema.migrate(conn)
+
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 18
+    assert conn.execute(
+        "SELECT last_rowid FROM lanius_search_reindex_v19"
+    ).fetchone() == (2,)
+    assert "https://resume.test/item/1" in conn.execute(
+        "SELECT text FROM flow_search WHERE rowid = 1"
+    ).fetchone()[0]
+    assert conn.execute(
+        "SELECT text FROM flow_search WHERE rowid = 3"
+    ).fetchone() == ("legacy text",)
+    conn.close()
+
+    resumed_ranges = []
+
+    def record_resumed_batch(db, first_rowid, through_rowid):
+        resumed_ranges.append((first_rowid, through_rowid))
+        reindex_chunk(db, first_rowid, through_rowid)
+
+    monkeypatch.setattr(schema, "_reindex_search_chunk", record_resumed_batch)
+    conn = sqlite3.connect(path)
+    assert schema.migrate(conn) == SCHEMA_VERSION
+    assert resumed_ranges == [(3, 4), (5, 5)]
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    assert conn.execute(
+        "SELECT name FROM sqlite_master WHERE name = 'lanius_search_reindex_v19'"
+    ).fetchone() is None
+    conn.close()
+
+    upgraded = FlowStore(path)
+    try:
+        for number in range(1, 6):
+            assert [item["id"] for item in upgraded.page_summaries(
+                search=f"resume.test/item/{number}"
+            )["items"]] == [f"old-{number}"]
+    finally:
+        upgraded.close()
+
+
+def test_url_search_reindex_checkpoints_and_truncates_wal(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "bounded-search-wal.sqlite"
+    store = FlowStore(path)
+    for number in range(12):
+        store.upsert(make_record(
+            f"flow-{number}", path=f"/old/{number}",
+            response_body=(f"search-body-{number} ".encode() * 4_000),
+        ))
+    store.close()
+
+    conn = sqlite3.connect(path)
+    assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
+    conn.execute("PRAGMA user_version = 18")
+    conn.commit()
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+
+    monkeypatch.setattr(schema, "_SEARCH_REINDEX_BATCH_SIZE", 2)
+    assert schema.migrate(conn) == SCHEMA_VERSION
+    wal = path.with_name(path.name + "-wal")
+    assert not wal.exists() or wal.stat().st_size == 0
+    conn.close()
 
 
 def test_oversized_body_is_stored_without_unbounded_search_indexing() -> None:
