@@ -401,6 +401,67 @@ async def test_intercepted_listing_is_redacted(live) -> None:
     assert headers["Authorization"] == "<redacted>"
 
 
+@pytest.mark.parametrize("phase", ["request", "response"])
+async def test_intercepted_headers_masked_in_all_snapshots(live, phase) -> None:
+    from mitmproxy.test import tflow
+
+    from app import request_history, response_history
+
+    _client, server, engine = live
+    flow = tflow.tflow(resp=True)
+    history = request_history if phase == "request" else response_history
+    message = flow.request if phase == "request" else flow.response
+    key = "Authorization" if phase == "request" else "Set-Cookie"
+    message.headers[key] = "secret-before"
+    history.remember_original(flow)
+    message.headers[key] = "secret-after"
+    history.remember_auto_modified(flow)
+    engine.intercept.paused[flow.id] = (flow, phase)
+    item = (await call(server, "list_intercepted"))["paused"][0]
+    assert dict(item[f"{phase}_headers"])[key] == "<redacted>"
+    for snapshot in item[f"{phase}_variants"].values():
+        assert dict(snapshot["headers"])[key] == "<redacted>"
+    assert message.headers[key] == "secret-after"
+
+
+@pytest.mark.parametrize(("scheme", "host", "port"), [
+    ("http", "test.local", 443), ("https", "::1", 80),
+])
+async def test_mcp_replay_preserves_destination_and_wire_bytes(live, monkeypatch, scheme, host, port):
+    import gzip
+    from unittest.mock import AsyncMock
+
+    client, server, engine = live
+    raw = gzip.compress(b"\xff\x00test")
+    captured = record("saved", scheme=scheme, host=host, port=port,
+                      request_headers=[("Content-Encoding", "gzip")],
+                      request_body=raw, request_size=len(raw))
+    client.app.state.store.upsert(captured)
+    send = AsyncMock(return_value=captured)
+    monkeypatch.setattr(engine.replay, "send", send)
+    await call(server, "replay_flow", flow_id=captured.id)
+    request = send.await_args.args[0].request
+    assert (request.host, request.port, request.path) == (host, port, "/users/1?page=1")
+    assert request.raw_content == raw
+    await call(server, "replay_flow", flow_id=captured.id, body="edited")
+    assert gzip.decompress(send.await_args.args[0].request.raw_content) == b"edited"
+
+
+async def test_mcp_replay_requires_replacement_for_missing_body(live, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    client, server, engine = live
+    captured = record("incomplete", request_body=b"part", request_size=8)
+    client.app.state.store.upsert(captured)
+    send = AsyncMock(return_value=captured)
+    monkeypatch.setattr(engine.replay, "send", send)
+
+    assert "error" in await call(server, "replay_flow", flow_id=captured.id)
+    send.assert_not_awaited()
+    await call(server, "replay_flow", flow_id=captured.id, body="")
+    assert send.await_args.args[0].request.raw_content == b""
+
+
 @pytest.mark.asyncio
 async def test_send_request_rejects_bad_urls(live) -> None:
     _client, server, _engine = live

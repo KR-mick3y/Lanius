@@ -142,12 +142,7 @@ def _decode_one_prefix(
             return result, not input_complete
     except (zlib.error, brotli.error, zstandard.ZstdError) as exc:
         raise ValueError(f"cannot decode {coding} body: {exc}") from exc
-    fallback_result = encoding.decode(data, coding)
-    if not isinstance(fallback_result, bytes):
-        raise ValueError(f"content coding {coding!r} did not produce bytes")
-    if len(fallback_result) > limit:
-        return fallback_result[:limit], True
-    return fallback_result, not input_complete
+    raise ValueError(f"unsupported content coding: {coding}")
 
 
 def _decode_one_bounded(data: bytes, coding: str, limit: int) -> bytes:
@@ -164,7 +159,12 @@ def _codings(value: str) -> list[str]:
         coding = part.strip().lower()
         if not coding or coding in {"identity", "none"}:
             continue
-        codings.append({"x-gzip": "gzip", "x-deflate": "deflate"}.get(coding, coding))
+        coding = {"x-gzip": "gzip", "x-deflate": "deflate", "deflateraw": "deflate"}.get(coding, coding)
+        # mitmproxy falls back to arbitrary Python codecs for unknown names.
+        # Only dispatch to HTTP decoders with a bounded implementation.
+        if coding not in {"gzip", "deflate", "br", "zstd"}:
+            raise ValueError(f"unsupported content coding: {coding}")
+        codings.append(coding)
     return codings
 
 

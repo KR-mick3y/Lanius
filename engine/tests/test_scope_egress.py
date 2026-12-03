@@ -373,3 +373,48 @@ async def test_upstream_proxy_is_used_only_after_scope_approval(tmp_path) -> Non
         store.close()
         server.close()
         await server.wait_closed()
+
+
+async def test_mcp_exclusion_closes_an_existing_websocket(tmp_path):
+    from websockets.asyncio.server import serve
+
+    from app.mcp import build_server
+    from .test_mcp import call
+
+    closed = asyncio.Event()
+
+    async def observe(socket):
+        await socket.wait_closed()
+        closed.set()
+
+    settings = Settings(proxy_port=free_port(), data_dir=tmp_path, confdir=tmp_path / "mitm")
+    store = FlowStore(settings.db_path)
+    policy = LockdownPolicy(store)
+    policy.set_scope_egress(True)
+    policy.set_project(True)
+    engine = ProxyEngine(settings, store, EventBroker(), policy)
+    async with serve(observe, "127.0.0.1", 0) as target:
+        port = target.sockets[0].getsockname()[1]
+        await engine.start()
+        try:
+            origin = f"http://127.0.0.1:{port}"
+            reader, writer = await asyncio.open_connection("127.0.0.1", settings.proxy_port)
+            try:
+                writer.write((
+                    f"GET {origin}/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                    "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                ).encode())
+                await writer.drain()
+                response = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+                assert response.startswith(b"HTTP/1.1 101")
+                rule = await call(build_server(store, engine), "add_scope_rule", url=origin, kind="exclude")
+                assert rule["kind"] == "exclude"
+                await asyncio.wait_for(closed.wait(), 3)
+                assert not engine.scope.contains("http", "127.0.0.1", port, "/ws")
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        finally:
+            await engine.stop()
+            store.close()

@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -311,7 +312,7 @@ class ProxyEngine:
         self.broker = broker
         self.lockdown = lockdown or LockdownPolicy.from_env(store)
         self.master: DumpMaster | None = None
-        self.scope = ScopeManager(store, broker)
+        self.scope = ScopeManager(store)
         self.scope_egress = ScopeEgressGuardAddon(self.scope, self.lockdown, broker)
         self.scope_egress_early = ScopeEgressEarlyAddon(self.scope_egress)
         self.egress_pin = EgressPinPolicy(store, self.lockdown)
@@ -330,7 +331,7 @@ class ProxyEngine:
             on_forwarded=self._intercept_forwarded,
             may_release=self.egress_pin_guard.allows_http,
         )
-        self.websockets = WebSocketProxyAddon(broker, store=store)
+        self.websockets = WebSocketProxyAddon(broker, store=store, should_capture=self.capture.in_scope)
         self.replay = ReplayAddon(store)
         self.fuzzer = FuzzerAddon(self.replay, broker, store=store)
         self.plugin_packages = PluginPackageManager(
@@ -344,7 +345,7 @@ class ProxyEngine:
             settings.plugin_catalogue_cache,
             settings.plugin_revocations,
             self.plugin_packages,
-            lockdown_enabled=lambda: self.lockdown.enabled,
+            lockdown=self.lockdown,
         )
         self.plugins = PluginManager(
             settings.plugins_dir,
@@ -1462,6 +1463,23 @@ class ProxyEngine:
         self.intercept.drop_all()
         self.websockets.drop_all()
         await self._close_live_connections("public IP pin is not confirmed")
+
+    async def change_scope_rules[T](self, change: Callable[[], T]) -> T:
+        async def apply() -> T:
+            result = await asyncio.to_thread(change)
+            self.broker.publish("scope.changed", self.scope.scope.as_dict())
+            if self.lockdown.scope_egress_effective:
+                await self.restart_for_scope_egress()
+            return result
+
+        async with self.project_lock:
+            # A disconnected caller must not leave live sockets on a revoked rule.
+            task = asyncio.create_task(apply())
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                raise
 
     async def restart_for_scope_egress(self) -> None:
         """Close all user egress and rebuild mitmproxy with current policy."""

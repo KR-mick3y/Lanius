@@ -270,6 +270,8 @@ def rebuild_url(
     """
     scheme = scheme or "http"
     host = host or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
     default = (scheme == "https" and port == 443) or (
         scheme == "http" and port == 80
     )

@@ -196,3 +196,37 @@ def test_handshake_detection_persists_for_connection(path, first, expected):
     for content in (first, b"{}"):
         record = WebSocketProxyAddon._message(flow, "m", WebSocketMessage(1, True, content), paused=False)
         assert record["protocol"] == expected
+
+
+async def test_scope_restriction_applies_to_each_websocket_frame(tmp_path):
+    from app.config import Settings
+    from app.proxy import ProxyEngine
+
+    settings = Settings(data_dir=tmp_path, confdir=tmp_path / "mitm")
+    store = FlowStore(settings.db_path)
+    broker = EventBroker()
+    engine = ProxyEngine(settings, store, broker)
+    flow = websocket_flow()
+    addon = engine.websockets
+    try:
+        engine.scope.add_rule(kind="exclude", host=flow.request.pretty_host)
+        queue = broker.subscribe()
+        addon.websocket_start(flow)
+        excluded = WebSocketMessage(1, False, b"excluded payload")
+        flow.websocket.messages.append(excluded)
+        await addon.websocket_message(flow)
+        assert not excluded.dropped
+        assert queue.empty()
+        assert addon.state()["connections"] == []
+        assert store.page_websocket_messages()["items"] == []
+
+        engine.scope.set_restrict_capture(False)
+        flow.websocket.messages.append(WebSocketMessage(1, True, b"allowed"))
+        await addon.websocket_message(flow)
+        engine.scope.set_restrict_capture(True)
+        flow.websocket.messages.append(WebSocketMessage(1, True, b"excluded again"))
+        await addon.websocket_message(flow)
+        addon.websocket_end(flow)
+        assert [row["content"] for row in store.page_websocket_messages()["items"]] == ["allowed"]
+    finally:
+        store.close()

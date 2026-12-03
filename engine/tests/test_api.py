@@ -1801,6 +1801,20 @@ def test_mcp_token_is_neither_exported_nor_imported(client) -> None:
     assert client.get("/api/mcp").json()["token"] == token
 
 
+@pytest.mark.parametrize("saved_token", [None, "token-from-backup"])
+def test_sqlite_restore_preserves_local_mcp_auth(client, tmp_path, saved_token) -> None:
+    token = client.post("/api/mcp", json={"auth": True}).json()["token"]
+    path = tmp_path / "other.sqlite"
+    other = make_backup(path)
+    if saved_token:
+        other.set_setting("mcp_auth_token", saved_token)
+    other.close()
+    restored = client.post("/api/project/import", content=path.read_bytes())
+    assert restored.status_code == 200, restored.text
+    assert client.get("/api/mcp").json()["token"] == token
+    assert client.post("/mcp/mcp", headers=MCP_HEADERS, json=MCP_PING).status_code == 401
+
+
 def test_browser_state_describes_what_is_available(client) -> None:
     body = client.get("/api/browser").json()
     assert "available" in body

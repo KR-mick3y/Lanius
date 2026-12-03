@@ -17,7 +17,7 @@ from ..http_protocol import HttpMode
 from ..addons.scope import ScopeError
 from ..db.store import ANNOTATION_COLORS, FlowRecord, FlowStore
 
-from ..codegen import SECRET_HEADERS, is_secret_header
+from ..codegen import SECRET_HEADERS, is_secret_header, rebuild_url
 
 logger = logging.getLogger(__name__)
 
@@ -66,15 +66,15 @@ def _body_preview(body: bytes | None, total_bytes: int | None = None) -> str:
 
 def flow_summary(record: FlowRecord | dict[str, Any]) -> dict[str, Any]:
     get = record.get if isinstance(record, dict) else lambda key: getattr(record, key, None)
-    scheme, port = get("scheme"), get("port")
-    port_suffix = "" if port is None or (scheme, port) in {("http", 80), ("https", 443)} else f":{port}"
     return {
         "id": get("id"),
         "request_number": get("request_number"),
         "type": get("type"),
         "method": get("method"),
-        "url": f"{scheme}://{get('host')}{port_suffix}{get('path') or ''}"
-        + (f"?{get('query')}" if get("query") else ""),
+        "url": rebuild_url(
+            scheme=get("scheme"), host=get("host"), port=get("port"),
+            path=get("path"), query=get("query"),
+        ),
         "status": get("status_code"),
         "size": get("response_size"),
         "duration_ms": get("duration_ms"),
@@ -278,7 +278,7 @@ def build_server(store: FlowStore, engine: Any = None, name: str = "lanius") -> 
             template = rule_from_url(url, kind=kind)  # type: ignore[arg-type]
             fields = template.as_dict()
             fields.pop("id", None)
-            rule = await asyncio.to_thread(lambda: engine.scope.add_rule(**fields))
+            rule = await engine.change_scope_rules(lambda: engine.scope.add_rule(**fields))
         except ScopeError as exc:
             return {"error": str(exc)}
         return rule.as_dict()
@@ -289,9 +289,12 @@ def build_server(store: FlowStore, engine: Any = None, name: str = "lanius") -> 
             return {"error": "engine not available"}
         paused = engine.intercept.list_paused()
         for item in paused:
-            item["request_headers"] = redact_headers(
-                [(k, v) for k, v in item.get("request_headers", [])]
-            )
+            for side in ("request", "response"):
+                key = f"{side}_headers"
+                if key in item:
+                    item[key] = redact_headers(item[key])
+                for variant in item.get(f"{side}_variants", {}).values():
+                    variant["headers"] = redact_headers(variant["headers"])
         return {"paused": paused, "rules": engine.intercept.rules.as_dict()}
 
     @server.tool(description="Turn request/response interception on or off.")
@@ -393,11 +396,15 @@ def build_server(store: FlowStore, engine: Any = None, name: str = "lanius") -> 
         record = await asyncio.to_thread(store.get_request, flow_id)
         if record is None:
             return {"error": f"flow {flow_id} not found"}
-        url = (
-            f"{record.scheme}://{record.host}"
-            f"{'' if record.port in (80, 443, None) else f':{record.port}'}"
-            f"{record.path or '/'}"
-            + (f"?{record.query}" if record.query else "")
+        if record.scheme not in {"http", "https"} or not record.host:
+            return {"error": "flow has no HTTP destination"}
+        if body is None and (
+            record.request_body_omitted or record.request_size > len(record.request_body)
+        ):
+            return {"error": "complete request body was not captured; supply a replacement body"}
+        url = rebuild_url(
+            scheme=record.scheme, host=record.host, port=record.port,
+            path=record.path, query=record.query,
         )
         try:
             flow = build_flow(
@@ -405,9 +412,7 @@ def build_server(store: FlowStore, engine: Any = None, name: str = "lanius") -> 
                 method=method or record.method or "GET",
                 headers=[[k, v] for k, v in record.request_headers],
                 http_version=record.http_version or "HTTP/1.1",
-                body=body
-                if body is not None
-                else (record.request_body or b"").decode("utf-8", errors="replace"),
+                body=record.request_body if body is None else body,
             )
             replayed = await engine.replay.send(flow, http_mode=http_mode)
         except ReplayError as exc:

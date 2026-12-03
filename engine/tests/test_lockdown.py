@@ -305,3 +305,90 @@ def test_catalogue_fetch_is_guarded_at_the_source(tmp_path, monkeypatch) -> None
         lock(c)
         with pytest.raises(LockdownBlocked):
             catalogue.fetch("https://example.invalid/catalogue.json", 1024)
+
+
+@pytest.mark.parametrize("unlock_before_redirect", [False, True])
+def test_catalogue_redirect_cannot_connect_after_lockdown_transition(client, unlock_before_redirect):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from app.plugin_trust import OFFICIAL_CATALOGUE_SOURCE
+
+    first_request = threading.Event()
+    release_redirect = threading.Event()
+    followed = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/first":
+                first_request.set()
+                release_redirect.wait(timeout=10)
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{destination.server_port}/next")
+            else:
+                followed.set()
+                self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as origin, HTTPServer(("127.0.0.1", 0), Handler) as destination:
+        servers = (origin, destination)
+        workers = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
+        for worker in workers:
+            worker.start()
+        try:
+            source = {**OFFICIAL_CATALOGUE_SOURCE, "url": f"http://127.0.0.1:{origin.server_port}/first"}
+            assert client.put("/api/plugin-catalogue/sources", json={"sources": [source]}).is_success
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                refresh = pool.submit(client.get, "/api/plugin-catalogue?refresh=true")
+                try:
+                    assert first_request.wait(timeout=5)
+                    lock(client)
+                    if unlock_before_redirect:
+                        assert client.put("/api/lockdown/project", json={"enabled": False}).is_success
+                finally:
+                    release_redirect.set()
+                response = refresh.result(timeout=5)
+            assert response.status_code == 423
+            assert response.json()["detail"] == "LOCKDOWN_MODE_BLOCKED"
+            assert not followed.is_set()
+        finally:
+            for server in servers:
+                server.shutdown()
+            for worker in workers:
+                worker.join(timeout=5)
+
+
+def test_lockdown_during_catalogue_install_preserves_enabled_plugin(client, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    preparing = threading.Event()
+    downloaded = threading.Event()
+    install_release = mock.Mock()
+
+    def prepare_install(*args):
+        preparing.set()
+        assert downloaded.wait(timeout=5)
+        return install_release
+
+    engine = client.app.state.engine
+    monkeypatch.setattr(engine.plugin_catalogue, "prepare_install", prepare_install)
+    assert client.post("/api/plugins/stamp/enable").json()["loaded"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        request = pool.submit(client.post, "/api/plugin-catalogue/install",
+                              json={"source": "example", "plugin": "stamp"})
+        try:
+            assert preparing.wait(timeout=5)
+            assert engine.plugins.get("stamp").loaded
+            lock(client)
+        finally:
+            downloaded.set()
+        assert request.result(timeout=5).status_code == 423
+    install_release.assert_not_called()
+    assert engine.plugins.get("stamp").enabled
+    assert client.put("/api/lockdown/project", json={"enabled": False}).is_success
+    assert engine.plugins.get("stamp").loaded

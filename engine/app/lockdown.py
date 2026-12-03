@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import asyncio
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -37,6 +38,7 @@ class LockdownPolicy:
         # so a request never touches SQLite on the proxy event loop.
         self._project_enabled = False
         self._scope_egress_enabled = False
+        self._outbound_generation = 0
         self._active: set[asyncio.Task[Any]] = set()
         self.reload()
 
@@ -68,7 +70,7 @@ class LockdownPolicy:
 
     def reload(self) -> dict[str, Any]:
         """Refresh project-owned policy after a project import."""
-        self._project_enabled = self.store.get_setting(PROJECT_SETTING, "0") == "1"
+        self._apply_project(self.store.get_setting(PROJECT_SETTING, "0") == "1")
         self._scope_egress_enabled = (
             self.store.get_setting(SCOPE_EGRESS_SETTING, "0") == "1"
         )
@@ -85,11 +87,16 @@ class LockdownPolicy:
 
     def set_project(self, enabled: bool) -> dict[str, Any]:
         self.store.set_setting(PROJECT_SETTING, "1" if enabled else "0")
+        self._apply_project(enabled)
+        return self.status()
+
+    def _apply_project(self, enabled: bool) -> None:
+        if enabled and not self._project_enabled:
+            self._outbound_generation += 1
         self._project_enabled = enabled
         if self.enabled:
             for task in tuple(self._active):
                 task.cancel()
-        return self.status()
 
     def set_scope_egress(self, enabled: bool) -> dict[str, Any]:
         self.store.set_setting(SCOPE_EGRESS_SETTING, "1" if enabled else "0")
@@ -99,6 +106,18 @@ class LockdownPolicy:
     def require_outbound(self, purpose: str) -> None:
         if self.enabled:
             raise LockdownBlocked(purpose)
+
+    def download_guard(self, purpose: str) -> Callable[[], None]:
+        """Keep a worker download revoked even if Lockdown is turned off again."""
+        generation = self._outbound_generation
+
+        def check() -> None:
+            self.require_outbound(purpose)
+            if generation != self._outbound_generation:
+                raise LockdownBlocked(purpose)
+
+        check()
+        return check
 
     @asynccontextmanager
     async def outbound(self, purpose: str):

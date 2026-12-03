@@ -695,13 +695,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.put("/api/lockdown/project")
     async def set_project_lockdown(body: LockdownPatch) -> dict[str, Any]:
-        was_scope_egress = lockdown.scope_egress_effective
-        result = lockdown.set_project(body.enabled)
-        egress_ip.policy_changed()
-        await _apply_lockdown_to_plugins(result["effective"])
-        if was_scope_egress != result["scope_egress_effective"]:
-            await engine.restart_for_scope_egress()
-        return result
+        async with engine.project_lock:
+            was_scope_egress = lockdown.scope_egress_effective
+            result = lockdown.set_project(body.enabled)
+            egress_ip.policy_changed()
+            await _apply_lockdown_to_plugins(result["effective"])
+            if was_scope_egress != result["scope_egress_effective"]:
+                await engine.restart_for_scope_egress()
+            return result
 
     @app.get("/api/egress-ip")
     async def egress_ip_state(
@@ -741,11 +742,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.put("/api/lockdown/scope-egress")
     async def set_scope_egress(body: LockdownPatch) -> dict[str, Any]:
-        was_effective = lockdown.scope_egress_effective
-        result = lockdown.set_scope_egress(body.enabled)
-        if was_effective != result["scope_egress_effective"]:
-            await engine.restart_for_scope_egress()
-        return result
+        async with engine.project_lock:
+            was_effective = lockdown.scope_egress_effective
+            result = lockdown.set_scope_egress(body.enabled)
+            if was_effective != result["scope_egress_effective"]:
+                await engine.restart_for_scope_egress()
+            return result
 
     @app.get("/api/status")
     async def status() -> dict[str, Any]:
@@ -937,6 +939,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.to_thread(
                 store.restore_database, prepared.path,
                 preserve_settings=(
+                    MCP_AUTH_TOKEN_SETTING,
                     TRUSTED_CA_SETTING,
                     TLS_EXCEPTIONS_SETTING,
                     TLS_INSECURE_SETTING,
@@ -2446,13 +2449,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/scope/rules")
     async def add_scope_rule(body: ScopeRuleBody) -> dict[str, Any]:
         try:
-            rule = await asyncio.to_thread(
+            rule = await engine.change_scope_rules(
                 lambda: engine.scope.add_rule(**body.model_dump())
             )
         except ScopeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if lockdown.scope_egress_effective:
-            await engine.restart_for_scope_egress()
         return rule.as_dict()
 
     @app.post("/api/scope/from-url")
@@ -2461,41 +2462,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             template = rule_from_url(body.url, kind=body.kind, prefix=body.prefix, regex=body.regex)  # type: ignore[arg-type]
             fields = template.as_dict()
             fields.pop("id", None)
-            rule = await asyncio.to_thread(lambda: engine.scope.add_rule(**fields))
+            rule = await engine.change_scope_rules(lambda: engine.scope.add_rule(**fields))
         except ScopeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if lockdown.scope_egress_effective:
-            await engine.restart_for_scope_egress()
         return rule.as_dict()
 
     @app.patch("/api/scope/rules/{rule_id}")
     async def patch_scope_rule(rule_id: int, patch: ScopeRulePatch) -> dict[str, Any]:
         changes = patch.model_dump(exclude_unset=True)
         try:
-            scope = await asyncio.to_thread(
+            scope = await engine.change_scope_rules(
                 lambda: engine.scope.update_rule(rule_id, **changes)
             )
         except ScopeError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        if lockdown.scope_egress_effective:
-            await engine.restart_for_scope_egress()
         return scope.as_dict()
 
     @app.delete("/api/scope/rules/{rule_id}")
     async def delete_scope_rule(rule_id: int) -> dict[str, Any]:
         try:
-            await asyncio.to_thread(lambda: engine.scope.delete_rule(rule_id))
+            await engine.change_scope_rules(lambda: engine.scope.delete_rule(rule_id))
         except ScopeError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        if lockdown.scope_egress_effective:
-            await engine.restart_for_scope_egress()
         return {"ok": True}
 
     @app.patch("/api/scope")
     async def set_scope_capture(body: CaptureRestriction) -> dict[str, Any]:
-        scope = await asyncio.to_thread(
-            lambda: engine.scope.set_restrict_capture(body.restrict_capture)
-        )
+        scope = await asyncio.to_thread(engine.scope.set_restrict_capture, body.restrict_capture)
+        broker.publish("scope.changed", scope.as_dict())
         return scope.as_dict()
 
     @app.get("/api/scope/check")
@@ -3138,31 +3132,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         # Refuse before the installed plugin is torn down, so a blocked
         # install leaves the working one running.
-        lockdown.require_outbound("plugin catalogue install")
-        existing = engine.plugins.plugins.get(payload.plugin)
-        restore_enabled = bool(existing and existing.enabled)
-        if existing is not None and (existing.loaded or existing.enabled):
-            await engine.plugins.disable_async(payload.plugin)
+        check = lockdown.download_guard("plugin catalogue install")
         try:
-            result = await asyncio.to_thread(
-                engine.plugin_catalogue.install,
-                payload.source,
-                payload.plugin,
-                payload.version,
+            install_release = await asyncio.to_thread(
+                engine.plugin_catalogue.prepare_install, payload.source, payload.plugin, payload.version
             )
-            await engine.plugins.refresh()
-            plugin = engine.plugins.get(payload.plugin)
-            if payload.enable or restore_enabled:
-                plugin = await engine.plugins.enable_async(plugin.name)
-            broker.publish("plugins.catalogue", {"installed": result})
-            return {**result, "plugin": plugin.as_dict()}
         except (PluginCatalogueError, PluginPackageError) as exc:
-            await engine.plugins.refresh()
-            if restore_enabled and payload.plugin in engine.plugins.plugins:
-                await engine.plugins.enable_async(payload.plugin)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except PluginError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        async with engine.project_lock:
+            check()
+            existing = engine.plugins.plugins.get(payload.plugin)
+            restore_enabled = bool(existing and existing.enabled)
+            if existing is not None and (existing.loaded or existing.enabled):
+                await engine.plugins.disable_async(payload.plugin)
+            try:
+                result = await asyncio.to_thread(install_release)
+                await engine.plugins.refresh()
+                plugin = engine.plugins.get(payload.plugin)
+                if payload.enable or restore_enabled:
+                    plugin = await engine.plugins.enable_async(plugin.name)
+                broker.publish("plugins.catalogue", {"installed": result})
+                return {**result, "plugin": plugin.as_dict()}
+            except (PluginCatalogueError, PluginPackageError) as exc:
+                await engine.plugins.refresh()
+                if restore_enabled and payload.plugin in engine.plugins.plugins:
+                    await engine.plugins.enable_async(payload.plugin)
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except PluginError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post("/api/plugins/{name}/rollback")
     async def rollback_plugin(

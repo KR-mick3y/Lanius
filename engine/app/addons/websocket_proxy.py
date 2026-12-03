@@ -7,6 +7,7 @@ import base64
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -47,9 +48,11 @@ class WebSocketProxyAddon:
         self, broker: EventBroker, history_limit: int = 2000,
         store: FlowStore | None = None,
         flow_history_limit: int = 2000,
+        should_capture: Callable[[http.HTTPFlow], bool] | None = None,
     ) -> None:
         self.broker = broker
         self.store = store
+        self.should_capture = should_capture or (lambda flow: True)
         self.flow_history_limit = max(1, flow_history_limit)
         self.rules = WebSocketInterceptRules()
         self.active: dict[str, http.HTTPFlow] = {}
@@ -61,12 +64,21 @@ class WebSocketProxyAddon:
         self.master = master
 
     def websocket_start(self, flow: http.HTTPFlow) -> None:
+        if not self.should_capture(flow):
+            return
         self.active[flow.id] = flow
         self.broker.publish("websocket.started", self._connection(flow))
 
     async def websocket_message(self, flow: http.HTTPFlow) -> None:
         if flow.websocket is None or not flow.websocket.messages:
             return
+        if not self.should_capture(flow):
+            # Later addons still need the current frame for forwarding.
+            del flow.websocket.messages[:-1]
+            return
+        if flow.id not in self.active:
+            # Scope can expand while the handshake is still open.
+            self.websocket_start(flow)
         message = flow.websocket.messages[-1]
         message_id = str(uuid.uuid4())
         should_hold = (
@@ -103,7 +115,8 @@ class WebSocketProxyAddon:
             self.paused.pop(message_id, None)
 
     def websocket_end(self, flow: http.HTTPFlow) -> None:
-        self.active.pop(flow.id, None)
+        if self.active.pop(flow.id, None) is None:
+            return
         self._release_flow(flow.id, drop=True)
         data = self._connection(flow)
         data["active"] = False
@@ -116,7 +129,10 @@ class WebSocketProxyAddon:
         page = self.store.page_websocket_messages() if self.store else None
         return {
             "rules": self.rules.as_dict(),
-            "connections": [self._connection(flow) for flow in self.active.copy().values()],
+            "connections": [
+                self._connection(flow) for flow in self.active.copy().values()
+                if self.should_capture(flow)
+            ],
             "messages": list(reversed(page["items"])) if page else list(self.messages),
             "has_more": page["has_more"] if page else False,
             "next_before": page["next_before"] if page else None,

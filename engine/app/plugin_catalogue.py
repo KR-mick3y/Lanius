@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
-from urllib.request import Request, urlopen
 
 import certifi
+import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -25,7 +25,7 @@ from packaging.version import InvalidVersion, Version
 from lanius_sdk import API_VERSION
 
 from . import __version__
-from .lockdown import LockdownBlocked
+from .lockdown import LockdownPolicy
 from .plugin_packages import MAX_ARCHIVE_BYTES, PluginPackageError, PluginPackageManager
 from .plugin_trust import OFFICIAL_CATALOGUE_SOURCE
 
@@ -265,33 +265,41 @@ def ensure_immutable(previous: dict[str, Any], current: dict[str, Any]) -> None:
             )
 
 
-def _default_fetch(url: str, limit: int) -> bytes:
-    _validate_url(url, "download URL")
-    request = Request(url, headers={"User-Agent": "Lanius-Plugin-Catalogue/1"})
+def _default_fetch(
+    url: str, limit: int, *, check: Callable[[], None] = lambda: None,
+) -> bytes:
+    # Keep the system roots and the CA bundle available in frozen builds.
+    headers = {"User-Agent": "Lanius-Plugin-Catalogue/1", "Accept-Encoding": "identity"}
     try:
-        # A frozen Python may not have the build machine's OpenSSL CA path.
-        # Keep any available system roots and add the bundle shipped with us.
         tls = ssl.create_default_context()
         tls.load_verify_locations(cafile=certifi.where())
-        with urlopen(request, timeout=NETWORK_TIMEOUT_SECONDS, context=tls) as response:
-            _validate_url(response.geturl(), "redirected download URL")
-            declared = response.headers.get("Content-Length")
-            if declared is not None and int(declared) > limit:
-                raise PluginCatalogueError("download exceeds the size limit")
-            chunks: list[bytes] = []
-            size = 0
-            while True:
-                chunk = response.read(min(1024 * 1024, limit + 1 - size))
-                if not chunk:
-                    break
-                size += len(chunk)
-                if size > limit:
-                    raise PluginCatalogueError("download exceeds the size limit")
-                chunks.append(chunk)
-            return b"".join(chunks)
+        with httpx.Client(verify=tls, timeout=NETWORK_TIMEOUT_SECONDS, headers=headers) as client:
+            # Close redirect responses without buffering their bodies. Validate
+            # each new destination before DNS, including redirects off loopback.
+            for _ in range(11):  # initial request plus up to ten redirects
+                _validate_url(url, "download URL")
+                check()
+                with client.stream("GET", url) as response:
+                    check()
+                    if response.next_request is not None:
+                        url = str(response.next_request.url)
+                        continue
+                    response.raise_for_status()
+                    declared = response.headers.get("Content-Length")
+                    if declared is not None and int(declared) > limit:
+                        raise PluginCatalogueError("download exceeds the size limit")
+                    data = bytearray()
+                    for chunk in response.iter_raw():
+                        check()
+                        if len(data) + len(chunk) > limit:
+                            raise PluginCatalogueError("download exceeds the size limit")
+                        data.extend(chunk)
+                    check()
+                    return bytes(data)
+            raise PluginCatalogueError("too many catalogue redirects")
     except PluginCatalogueError:
         raise
-    except (OSError, ValueError) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
         raise PluginCatalogueError(f"download failed: {exc}") from exc
 
 
@@ -304,14 +312,14 @@ class PluginCatalogueManager:
         packages: PluginPackageManager,
         *,
         fetch: Callable[[str, int], bytes] | None = None,
-        lockdown_enabled: Callable[[], bool] | None = None,
+        lockdown: LockdownPolicy | None = None,
     ) -> None:
         self.sources_path = Path(sources_path)
         self.cache_directory = Path(cache_directory)
         self.revocations_path = Path(revocations_path)
         self.packages = packages
-        self._fetch = fetch or _default_fetch
-        self.lockdown_enabled = lockdown_enabled or (lambda: False)
+        self._fetch = fetch
+        self.lockdown = lockdown
 
     def fetch(self, url: str, limit: int) -> bytes:
         """Every catalogue byte arrives through here, so guard it here.
@@ -320,9 +328,12 @@ class PluginCatalogueManager:
         downloads: Lockdown Mode refuses them even when a caller forgets to
         check first.
         """
-        if self.lockdown_enabled():
-            raise LockdownBlocked("plugin catalogue download")
-        return self._fetch(url, limit)
+        check = self.lockdown.download_guard("plugin catalogue download") if self.lockdown else lambda: None
+        if self._fetch is None:
+            return _default_fetch(url, limit, check=check)
+        data = self._fetch(url, limit)
+        check()
+        return data
 
     def sources(self) -> list[CatalogueSource]:
         try:
@@ -564,6 +575,13 @@ class PluginCatalogueManager:
     def install(
         self, source_id: str, plugin_id: str, version: str | None = None
     ) -> dict[str, Any]:
+        install_release = self.prepare_install(source_id, plugin_id, version)
+        return install_release()
+
+    def prepare_install(
+        self, source_id: str, plugin_id: str, version: str | None
+    ) -> Callable[[], dict[str, Any]]:
+        """Download before the running plugin needs to be unloaded."""
         source, _plugin, release = self._release(source_id, plugin_id, version)
         target = self.packages.directory / plugin_id
         if target.is_dir():
@@ -579,22 +597,26 @@ class PluginCatalogueManager:
         digest = hashlib.sha256(archive).hexdigest()
         if digest != release["sha256"]:
             raise PluginCatalogueError("downloaded package SHA-256 does not match the catalogue")
-        try:
-            return self.packages.install(
-                archive,
-                allow_unsigned=False,
-                replace=target.exists(),
-                keep_backup=target.exists(),
-                expected_id=plugin_id,
-                expected_version=release["version"],
-                expected_key_id=release["package_key_id"],
-                install_record={
-                    "source": "catalogue",
-                    "catalog_source": source.id,
-                    "catalogue_url": source.url,
-                    "release_url": url,
-                    "archive_sha256": digest,
-                },
-            )
-        except PluginPackageError as exc:
-            raise PluginCatalogueError(str(exc)) from exc
+
+        def install_release() -> dict[str, Any]:
+            try:
+                return self.packages.install(
+                    archive,
+                    allow_unsigned=False,
+                    replace=target.exists(),
+                    keep_backup=target.exists(),
+                    expected_id=plugin_id,
+                    expected_version=release["version"],
+                    expected_key_id=release["package_key_id"],
+                    install_record={
+                        "source": "catalogue",
+                        "catalog_source": source.id,
+                        "catalogue_url": source.url,
+                        "release_url": url,
+                        "archive_sha256": digest,
+                    },
+                )
+            except PluginPackageError as exc:
+                raise PluginCatalogueError(str(exc)) from exc
+
+        return install_release

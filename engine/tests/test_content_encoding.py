@@ -206,3 +206,16 @@ def test_search_index_does_not_expand_a_compression_bomb() -> None:
         tracemalloc.stop()
     small = gzip.compress(b"needle in the body", mtime=0)
     assert "needle" in search_index._body_text(small, headers)
+
+
+def test_index_and_preview_never_dispatch_unrecognized_compression_to_python_codecs() -> None:
+    import bz2
+
+    from app.db.search_index import _body_text
+
+    wire = bz2.compress(b"A" * (1024 * 1024))
+    with mock.patch("app.content_encoding.encoding.decode") as fallback:
+        _body_text(wire, [("Content-Encoding", "bz2")])
+        with pytest.raises(ValueError, match="unsupported content coding"):
+            decode_content_prefix(wire, "bz2", 128, input_complete=True)
+        fallback.assert_not_called()

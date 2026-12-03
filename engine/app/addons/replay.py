@@ -39,34 +39,11 @@ class ReplayError(Exception):
     """Invalid replay request (mapped to HTTP 4xx)."""
 
 
-def build_flow(
-    *,
-    url: str,
-    method: str = "GET",
-    headers: list[list[str]] | None = None,
-    body: str = "",
-    http_version: str = "HTTP/1.1",
-    encode_content_body: bool = True,
-) -> http.HTTPFlow:
-    """Construct a standalone flow ready for replay."""
-    if http_version not in ("HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3", "HTTP/3.0"):
-        raise ReplayError(f"unsupported HTTP version: {http_version!r}")
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ReplayError(f"invalid url: {url!r}")
-    port = parts.port or (443 if parts.scheme == "https" else 80)
-    path = parts.path or "/"
-    if parts.query:
-        path = f"{path}?{parts.query}"
-
-    client = Client(peername=LOCAL_CLIENT, sockname=LOCAL_CLIENT, timestamp_start=time.time())
-    server = Server(address=(parts.hostname, port))
-    flow = http.HTTPFlow(client, server)
-    # Validate before reading anything out of them, so a malformed entry
-    # is reported as such rather than failing to unpack somewhere else.
-    for item in headers or []:
-        if len(item) != 2:
-            raise ReplayError(f"invalid header entry: {item!r}")
+def _wire_body(
+    body: str | bytes, headers: list[list[str]] | None, encode_content_body: bool,
+) -> bytes:
+    if isinstance(body, bytes):
+        return body
 
     # Encode with the charset this request declares, not always UTF-8:
     # sending UTF-8 bytes to an EUC-KR endpoint delivers mojibake.
@@ -97,6 +74,39 @@ def build_flow(
             body_bytes = encode_content(body_bytes, body_encoding)
         except (TypeError, ValueError) as exc:
             raise ReplayError(f"invalid Content-Encoding: {exc}") from exc
+    return body_bytes
+
+
+def build_flow(
+    *,
+    url: str,
+    method: str = "GET",
+    headers: list[list[str]] | None = None,
+    body: str | bytes = "",
+    http_version: str = "HTTP/1.1",
+    encode_content_body: bool = True,
+) -> http.HTTPFlow:
+    """Build a replay from editor text or the exact captured wire bytes."""
+    if http_version not in ("HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3", "HTTP/3.0"):
+        raise ReplayError(f"unsupported HTTP version: {http_version!r}")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ReplayError(f"invalid url: {url!r}")
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    path = parts.path or "/"
+    if parts.query:
+        path = f"{path}?{parts.query}"
+
+    client = Client(peername=LOCAL_CLIENT, sockname=LOCAL_CLIENT, timestamp_start=time.time())
+    server = Server(address=(parts.hostname, port))
+    flow = http.HTTPFlow(client, server)
+    # Validate before reading anything out of them, so a malformed entry
+    # is reported as such rather than failing to unpack somewhere else.
+    for item in headers or []:
+        if len(item) != 2:
+            raise ReplayError(f"invalid header entry: {item!r}")
+
+    body_bytes = _wire_body(body, headers, encode_content_body)
     flow.request = http.Request.make(method.upper(), url, body_bytes)
     flow.request.path = path
     flow.request.http_version = {"HTTP/2": "HTTP/2.0", "HTTP/3.0": "HTTP/3"}.get(http_version, http_version)

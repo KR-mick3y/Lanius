@@ -19,7 +19,7 @@ PyJWT>=2.15.0
 # Keep this in the production set: frozen desktop builds install this file
 # without requirements-dev.txt.
 httpx>=0.28
-# Frozen builds need a bundled public CA store for urllib catalogue downloads.
+# Frozen builds need a bundled public CA store for catalogue downloads.
 # 2026.10.19 fixes PYSEC-2026-4320.
 certifi>=2026.10.19
 cryptography>=50.0.1
