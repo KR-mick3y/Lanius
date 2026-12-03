@@ -1,4 +1,7 @@
 ---
+title: Lanius – Local-first web security proxy
+titleTemplate: false
+description: Capture, edit, and replay HTTP traffic locally with Lanius, a mitmproxy-based web security proxy with built-in MCP tools for AI agents.
 layout: home
 sidebar: false
 ---

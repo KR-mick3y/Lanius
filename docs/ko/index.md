@@ -1,4 +1,7 @@
 ---
+title: Lanius – 로컬 웹 보안 프록시
+titleTemplate: false
+description: Lanius로 HTTP 트래픽을 캡처하고 요청을 수정해 로컬에서 재전송하세요. mitmproxy 기반 웹 보안 프록시로, AI 에이전트용 MCP 도구를 제공합니다.
 layout: home
 sidebar: false
 ---
