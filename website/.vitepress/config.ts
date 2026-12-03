@@ -11,6 +11,24 @@ const repo = 'https://github.com/mirusu400/Lanius'
 export default defineConfig({
   title: 'Lanius',
   description: 'The local-first web security workspace built on mitmproxy for humans and AI agents.',
+  locales: {
+    root: { label: 'English', lang: 'en' },
+    ko: {
+      label: '한국어',
+      lang: 'ko',
+      description: '브라우저 트래픽을 캡처하고 로컬에서 테스트하는 웹 보안 프록시',
+      themeConfig: {
+        langMenuLabel: '언어 선택',
+        nav: [
+          { text: '제품 둘러보기', link: '/showcase' },
+          { text: '기능 비교', link: '/ko/#comparison' },
+          { text: '문서', link: '/features' },
+          { text: '플러그인', link: '/plugins-sdk' },
+          { text: '릴리스', link: `${repo}/releases` },
+        ],
+      },
+    },
+  },
   head: [
     ['link', { rel: 'icon', href: '/app_icon.png' }],
     ['meta', { property: 'og:title', content: 'Lanius' }],
@@ -54,6 +72,7 @@ export default defineConfig({
   themeConfig: {
     logo: '/lanius_mascot_transparent.png',
     siteTitle: 'Lanius',
+    i18nRouting: false,
     nav: [
       { text: 'Showcase', link: '/showcase' },
       { text: 'Compare', link: '/#comparison' },

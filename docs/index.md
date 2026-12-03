@@ -5,7 +5,10 @@ sidebar: false
 
 <section class="landing-intro" aria-labelledby="landing-title">
   <div class="landing-copy">
-    <p class="landing-label">Lanius / Web security proxy</p>
+    <div class="landing-brand">
+      <img src="/lanius_mascot_transparent.png" width="464" height="1000" alt="">
+      <div><strong>Lanius</strong><span>Web security proxy</span></div>
+    </div>
     <h1 id="landing-title">Inspect traffic.<br>Test it locally.</h1>
     <p class="landing-description">Capture browser traffic, edit requests, and replay them in a persistent workspace. Built on mitmproxy, with native MCP tools for AI agents.</p>
     <div class="landing-actions">
@@ -13,10 +16,7 @@ sidebar: false
       <a href="/showcase">Product tour <span aria-hidden="true">→</span></a>
     </div>
   </div>
-  <figure class="landing-preview">
-    <figcaption><span>Lanius</span> / Proxy history</figcaption>
-    <a href="/proxy"><img fetchpriority="high" src="/showcase/03-proxy-history.png" alt="Explore Proxy History, with captured traffic above the request and response inspectors"></a>
-  </figure>
+  <WorkspacePreview />
 </section>
 
 <nav class="landing-links" aria-label="Workspace resources">

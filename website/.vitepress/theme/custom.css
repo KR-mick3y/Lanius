@@ -476,11 +476,29 @@
   color: var(--vp-c-text-1);
 }
 
-.landing-label, .landing-preview figcaption {
+.landing-brand span, .landing-preview figcaption {
   font: 600 13px/1.5 var(--vp-font-family-mono);
 }
 
-.landing-label { color: var(--vp-c-text-2); }
+.landing-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.landing-brand img {
+  width: auto;
+  height: clamp(68px, 7vw, 90px);
+}
+
+.landing-brand strong {
+  display: block;
+  font-size: clamp(26px, 3vw, 36px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+
+.landing-brand span { color: var(--vp-c-text-2); }
 
 .landing-copy h1 {
   margin: 20px 0;
