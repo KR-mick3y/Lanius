@@ -11,6 +11,7 @@ sidebar: false
     </div>
     <h1 id="landing-title">Inspect traffic.<br>Test it locally.</h1>
     <p class="landing-description">Capture browser traffic, edit requests, and replay them in a persistent workspace. Built on mitmproxy, with native MCP tools for AI agents.</p>
+    <InstallCommand />
     <div class="landing-actions">
       <a class="landing-download" href="https://github.com/mirusu400/Lanius/releases/latest">Download Lanius <span aria-hidden="true">↓</span></a>
       <a href="/showcase">Product tour <span aria-hidden="true">→</span></a>

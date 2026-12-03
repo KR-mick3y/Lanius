@@ -11,6 +11,7 @@ sidebar: false
     </div>
     <h1 id="landing-title">트래픽 분석부터<br>로컬 테스트까지</h1>
     <p class="landing-description">브라우저 트래픽을 캡처하고 요청을 수정해 다시 보내세요. 작업 기록은 프로젝트에 보관됩니다. mitmproxy 기반이며 AI 에이전트용 MCP 도구를 제공합니다.</p>
+    <InstallCommand korean />
     <div class="landing-actions">
       <a class="landing-download" href="https://github.com/mirusu400/Lanius/releases/latest">Lanius 다운로드 <span aria-hidden="true">↓</span></a>
       <a href="/showcase">제품 둘러보기 <span aria-hidden="true">→</span></a>
