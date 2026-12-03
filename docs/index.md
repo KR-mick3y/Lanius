@@ -1,57 +1,29 @@
 ---
 layout: home
 sidebar: false
-
-hero:
-  name: Lanius
-  text: The local-first web security workspace
-  tagline: >
-    Built on mitmproxy for humans and AI agents. Capture in a proxy-ready
-    browser, keep every test in a persistent project, and lock down outbound
-    access when the network matters.
-  image:
-    src: /lanius_mascot_transparent.png
-    alt: Lanius mascot
-  actions:
-    - theme: brand
-      text: Download
-      link: https://github.com/mirusu400/Lanius/releases/latest
-    - theme: alt
-      text: See it in action
-      link: /showcase
-    - theme: alt
-      text: Getting Started
-      link: https://github.com/mirusu400/Lanius#getting-started
-    - theme: alt
-      text: GitHub
-      link: https://github.com/mirusu400/Lanius
-
-features:
-  - title: Battle-tested engine
-    details: >
-      Lanius embeds mitmproxy, so TLS interception, HTTP/2 and WebSocket
-      handling are proven in the field.
-  - title: Live intercept and editing
-    details: >
-      Stop any request or response mid flight, edit it in a native editor
-      with diffs and version history, and let it continue.
-  - title: Replay and fuzzing
-    details: >
-      Re-send captured requests with modifications, or fuzz parameters with
-      payload sets straight from the proxy history.
-  - title: Plugins
-    details: >
-      Extend Lanius with signed plugin packages from catalogues, or write
-      your own against the stable lanius_sdk boundary.
-  - title: Native MCP tools
-    details: >
-      Built-in MCP tools let AI agents drive captures, replays and scans
-      alongside you.
-  - title: Lockdown Mode
-    details: >
-      Separate global and project switches block Lanius-owned external
-      requests on sensitive networks while your proxy traffic keeps working.
 ---
+
+<section class="landing-intro" aria-labelledby="landing-title">
+  <div class="landing-copy">
+    <p class="landing-label">Lanius / Web security proxy</p>
+    <h1 id="landing-title">Inspect traffic.<br>Test it locally.</h1>
+    <p class="landing-description">Capture browser traffic, edit requests, and replay them in a persistent workspace. Built on mitmproxy, with native MCP tools for AI agents.</p>
+    <div class="landing-actions">
+      <a class="landing-download" href="https://github.com/mirusu400/Lanius/releases/latest">Download Lanius <span aria-hidden="true">↓</span></a>
+      <a href="/showcase">Product tour <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+  <figure class="landing-preview">
+    <figcaption><span>Lanius</span> / Proxy history</figcaption>
+    <a href="/proxy"><img fetchpriority="high" src="/showcase/03-proxy-history.png" alt="Explore Proxy History, with captured traffic above the request and response inspectors"></a>
+  </figure>
+</section>
+
+<nav class="landing-links" aria-label="Workspace resources">
+  <a href="/projects"><strong>Local projects</strong><span>Keep captures and test history together.</span></a>
+  <a href="/ai-agents"><strong>Agent access</strong><span>Inspect and replay traffic through MCP.</span></a>
+  <a href="/lockdown-mode"><strong>Lockdown Mode</strong><span>Control outbound access on sensitive networks.</span></a>
+</nav>
 
 <section class="home-showcase" aria-labelledby="home-showcase-title">
   <div class="home-showcase__heading">
@@ -62,19 +34,19 @@ features:
   </div>
   <div class="showcase-grid showcase-grid--featured">
     <a class="showcase-card" href="/proxy">
-      <span class="showcase-card__media"><img src="/showcase/03-proxy-history.png" alt="HTTP history with request and response details"></span>
+      <span class="showcase-card__media"><img loading="lazy" src="/showcase/03-proxy-history.png" alt="HTTP history with request and response details"></span>
       <span class="showcase-card__body"><strong>See every request</strong><span>Capture browser traffic live and inspect both sides of the exchange.</span></span>
     </a>
     <a class="showcase-card" href="/target">
-      <span class="showcase-card__media"><img src="/showcase/04-target-site-map.png" alt="Target site map of captured hosts and paths"></span>
+      <span class="showcase-card__media"><img loading="lazy" src="/showcase/04-target-site-map.png" alt="Target site map of captured hosts and paths"></span>
       <span class="showcase-card__body"><strong>Map the attack surface</strong><span>Organise hosts, paths, methods, status codes, and scope in one tree.</span></span>
     </a>
     <a class="showcase-card" href="/replay">
-      <span class="showcase-card__media"><img src="/showcase/06-replay-redacted.png" alt="Replay request editor, response viewer, and Inspector"></span>
+      <span class="showcase-card__media"><img loading="lazy" src="/showcase/06-replay-redacted.png" alt="Replay request editor, response viewer, and Inspector"></span>
       <span class="showcase-card__body"><strong>Change it and send again</strong><span>Edit a captured request, compare responses, and inspect encoded values.</span></span>
     </a>
     <a class="showcase-card" href="/fuzzer">
-      <span class="showcase-card__media"><img src="/showcase/07-fuzzer-run.png" alt="Fuzzer payload configuration and live result table"></span>
+      <span class="showcase-card__media"><img loading="lazy" src="/showcase/07-fuzzer-run.png" alt="Fuzzer payload configuration and live result table"></span>
       <span class="showcase-card__body"><strong>Scale up the test</strong><span>Run payload sets through marked positions and surface response outliers.</span></span>
     </a>
   </div>
@@ -83,10 +55,12 @@ features:
 <section id="comparison" class="home-comparison" aria-labelledby="comparison-title">
   <div class="home-comparison__heading">
     <p class="showcase-eyebrow">Why Lanius</p>
-    <h2 id="comparison-title">The workflow you expect. The controls the others bolt on.</h2>
+    <h2 id="comparison-title">Compare web security proxies</h2>
     <p>Lanius covers the everyday proxy toolkit, then adds native agent access, project-local data, and a real boundary for sensitive networks.</p>
   </div>
 
+  <details class="landing-comparison">
+  <summary>View the feature comparison</summary>
   <div class="rival-grid" aria-label="How Lanius compares with similar tools">
     <article class="rival-card">
       <span>vs mitmproxy</span>
@@ -315,6 +289,8 @@ features:
     <a href="https://www.zaproxy.org/docs/">OWASP ZAP</a>, and
     <a href="https://docs.caido.io/">Caido</a>.
   </p>
+
+  </details>
 
   <div class="comparison-cta">
     <div>
