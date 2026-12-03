@@ -210,6 +210,13 @@ export function ProjectPicker({ onOpen }: { onOpen: (project: Project) => void }
     version: String(progress?.version ?? ''),
     target: String(progress?.target ?? ''),
   });
+  const migrationRows = stage === 'migrating'
+    && progress?.completed !== null && progress?.completed !== undefined
+    && progress?.total !== null && progress?.total !== undefined
+    ? t('startup.progress.migratingRows', {
+      completed: String(progress.completed), total: String(progress.total),
+    })
+    : null;
 
   const chooseLocation = async () => {
     setError(null);
@@ -287,6 +294,7 @@ export function ProjectPicker({ onOpen }: { onOpen: (project: Project) => void }
             {progress && <span className="muted">
               {t('startup.progress.elapsed', { seconds: String(Math.floor(progress.elapsed_ms / 1000)) })}
             </span>}
+            {migrationRows && <span className="muted">{migrationRows}</span>}
             {stage === 'migrating' && <p className="muted">{t('startup.progress.migratingHelp')}</p>}
           </div>
         </div>

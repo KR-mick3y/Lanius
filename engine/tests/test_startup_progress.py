@@ -6,7 +6,9 @@ import json
 import sqlite3
 
 from app import startup_progress
+from app.db import schema
 from app.db.schema import SCHEMA_VERSION, migrate
+from app.db.store import FlowRecord, FlowStore
 
 
 def stages(output: str) -> list[dict]:
@@ -34,6 +36,34 @@ def test_migrations_report_each_pending_version(tmp_path, monkeypatch, capsys) -
     # An up-to-date database reports nothing.
     migrate(conn)
     assert stages(capsys.readouterr().out) == []
+    conn.close()
+
+
+def test_search_reindex_reports_row_progress(tmp_path, monkeypatch, capsys) -> None:
+    path = tmp_path / "v18.sqlite"
+    store = FlowStore(path)
+    for number in range(3):
+        store.upsert(FlowRecord(
+            id=f"old-{number}", scheme="https", host="example.test",
+            path=f"/item/{number}", method="GET",
+        ))
+    store.close()
+
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
+    conn.execute("PRAGMA user_version = 18")
+    conn.commit()
+    monkeypatch.setattr(schema, "_SEARCH_REINDEX_BATCH_SIZE", 2)
+    monkeypatch.setenv("LANIUS_STARTUP_PROGRESS", "1")
+
+    migrate(conn)
+    reindex = [
+        entry for entry in stages(capsys.readouterr().out)
+        if entry["version"] == 19 and "completed" in entry
+    ]
+    assert [(entry["completed"], entry["total"]) for entry in reindex] == [
+        (2, 3), (3, 3)
+    ]
     conn.close()
 
 

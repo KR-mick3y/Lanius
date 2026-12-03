@@ -61,6 +61,8 @@ struct StartupState {
     stage: String,
     version: Option<u32>,
     target: Option<u32>,
+    completed: Option<u64>,
+    total: Option<u64>,
     started: Instant,
     /// When the engine last reached a new stage; the timeout counts from here.
     changed: Instant,
@@ -71,6 +73,8 @@ pub struct StartupProgressReport {
     stage: String,
     version: Option<u32>,
     target: Option<u32>,
+    completed: Option<u64>,
+    total: Option<u64>,
     elapsed_ms: u64,
 }
 
@@ -81,6 +85,8 @@ impl StartupProgress {
             stage: stage.to_string(),
             version: None,
             target: None,
+            completed: None,
+            total: None,
             started: now,
             changed: now,
         });
@@ -101,16 +107,14 @@ impl StartupProgress {
         let Some(stage) = value.get("stage").and_then(|stage| stage.as_str()) else {
             return;
         };
-        let number = |key: &str| {
-            value
-                .get(key)
-                .and_then(|value| value.as_u64())
-                .and_then(|value| u32::try_from(value).ok())
-        };
+        let count = |key: &str| value.get(key).and_then(|value| value.as_u64());
+        let number = |key: &str| count(key).and_then(|value| u32::try_from(value).ok());
         if let Some(state) = self.0.lock().expect("startup lock").as_mut() {
             state.stage = stage.to_string();
             state.version = number("version");
             state.target = number("target");
+            state.completed = count("completed");
+            state.total = count("total");
             state.changed = Instant::now();
         }
     }
@@ -133,6 +137,8 @@ impl StartupProgress {
             stage: state.stage.clone(),
             version: state.version,
             target: state.target,
+            completed: state.completed,
+            total: state.total,
             elapsed_ms: state.started.elapsed().as_millis() as u64,
         })
     }
@@ -1710,11 +1716,17 @@ mod tests {
         progress.apply_line("LANIUS_STARTUP not json");
         assert_eq!(progress.report().expect("started").stage, "launching");
         progress
-            .apply_line(r#"LANIUS_STARTUP {"stage": "migrating", "version": 16, "target": 16}"#);
+            .apply_line(r#"LANIUS_STARTUP {"stage": "migrating", "version": 16, "target": 16, "completed": 40, "total": 100}"#);
         let report = progress.report().expect("started");
         assert_eq!(
-            (report.stage.as_str(), report.version, report.target),
-            ("migrating", Some(16), Some(16))
+            (
+                report.stage.as_str(),
+                report.version,
+                report.target,
+                report.completed,
+                report.total
+            ),
+            ("migrating", Some(16), Some(16), Some(40), Some(100))
         );
         progress.finish();
         assert!(progress.report().is_none());
@@ -1741,6 +1753,20 @@ mod tests {
             .as_mut()
             .expect("state")
             .changed = stale;
+        assert_eq!(progress.overdue(), None);
+
+        let migration_stale = Instant::now() - MIGRATION_TIMEOUT - Duration::from_secs(1);
+        progress
+            .0
+            .lock()
+            .expect("startup lock")
+            .as_mut()
+            .expect("state")
+            .changed = migration_stale;
+        assert_eq!(progress.overdue().as_deref(), Some("migrating"));
+        // A heartbeat for the same version is progress too; it need not move
+        // to another schema version to reset the liveness deadline.
+        progress.apply_line(r#"LANIUS_STARTUP {"stage": "migrating", "version": 16}"#);
         assert_eq!(progress.overdue(), None);
     }
 

@@ -40,6 +40,8 @@ export interface StartupProgress {
   stage: 'launching' | 'database' | 'migrating' | 'engine' | 'proxy' | 'api' | string;
   version: number | null;
   target: number | null;
+  completed: number | null;
+  total: number | null;
   elapsed_ms: number;
 }
 

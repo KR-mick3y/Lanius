@@ -111,6 +111,15 @@ REINDEX_MIGRATION = (
     f"INSERT INTO flow_search(rowid, text) SELECT rowid, lanius_flow_search_text({_FIELDS}) FROM flows",
 )
 
+# Schema migration 19 uses this form in small committed ranges. Replacing a
+# row is equivalent to the old delete-and-insert rebuild, but bounds the WAL
+# and lets a stopped upgrade continue after its last completed range.
+REINDEX_RANGE_SQL = (
+    "INSERT OR REPLACE INTO flow_search(rowid, text) "
+    f"SELECT rowid, lanius_flow_search_text({_FIELDS}) FROM flows "
+    "WHERE rowid > ? AND rowid <= ?"
+)
+
 MIGRATION: tuple[str, ...] = (
     "CREATE VIRTUAL TABLE flow_search USING fts5(text, tokenize='trigram')",
     f"INSERT INTO flow_search(rowid, text) SELECT rowid, lanius_flow_search_text({_FIELDS}) FROM flows",

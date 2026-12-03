@@ -16,8 +16,13 @@ from typing import Any
 MARKER = "LANIUS_STARTUP "
 
 
+def enabled() -> bool:
+    """Whether the desktop shell asked for machine-readable progress."""
+    return os.environ.get("LANIUS_STARTUP_PROGRESS") == "1"
+
+
 def report(stage: str, **data: Any) -> None:
-    if os.environ.get("LANIUS_STARTUP_PROGRESS") != "1":
+    if not enabled():
         return
     try:
         sys.stdout.write(MARKER + json.dumps({"stage": stage, **data}) + "\n")
