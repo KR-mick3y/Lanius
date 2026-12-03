@@ -5,6 +5,7 @@
 #
 # Options (after `sh -s --` when piped):
 #   --nightly     install the rolling nightly build instead of the stable one
+#   --force       reinstall even when the installed version is current or newer
 #   --uninstall   remove what this script installed (projects are kept)
 #   --help        show this help
 #
@@ -15,6 +16,7 @@
 #
 # It installs the same bundles the in-app updater knows how to replace, in
 # places it can write without root, so later updates happen inside Lanius.
+# Run it again to update an existing install in place.
 #
 # Everything runs from `main` on the last line, so a download cut short
 # never executes half a script.
@@ -33,8 +35,10 @@ setup_colors() {
     YELLOW=$(printf '\033[33m')
     CYAN=$(printf '\033[36m')
     RESET=$(printf '\033[0m')
+    COLOR=1
   else
     BOLD="" DIM="" RED="" GREEN="" YELLOW="" CYAN="" RESET=""
+    COLOR=0
   fi
 }
 
@@ -47,8 +51,139 @@ die() {
   exit 1
 }
 
+# The banner: the shrike from the mascot drawn in half blocks, two pixels
+# per character cell, beside the wordmark shaded like the sky in the app
+# icon. In the pixel rows each letter is a palette entry (R;G;B;xterm-256)
+# and "." is transparent. Narrower terminals get the wordmark alone, and
+# non-UTF-8 locales a plain title.
+LOGO_PALETTE="a=8;4;11;232 b=32;18;29;234 c=62;44;50;236 d=93;80;90;240 e=102;105;135;60 f=116;113;134;243 g=122;124;150;102 h=128;127;128;244 i=129;129;127;244 j=129;129;129;244 k=129;129;137;102 l=130;131;143;102 m=136;136;146;245 n=157;158;182;248 o=210;214;233;253"
+
+banner_art() {
+  cat <<'EOF'
+......................
+.......nnnmnn.........
+.....mnmmgggggg.......
+...edccabbceeeeeg.....
+..bbbbbaaaaadfeee.....
+....ccddbaaaaceede....
+......nooncaaaeede....
+......noooomcddeege...
+......noooongeeeeee...
+......noonnmggeeeed...
+......nmmggmgggfeeef..
+.....nnmmggggggggee...
+.....nnngggggefgggnm..
+....hnmggeeeeefggggn..
+....hngggfeeeeeggggn..
+....dnggggeeeeegggnnf.
+...fhoggggeeeeeeggnnd.
+...dfonnmgggeegggnonc.
+...ddooongmgfgggnoodc.
+...fbmooooonmnnnoogad.
+...ncacnooonoooooeab..
+...ndaaaccccnnmdbaad..
+...ngbabbbabaaaaaaaf..
+...nndabbbccabbaabck..
+...nombabbbbbabaacd...
+...nondbaabcbbbabcf...
+...nooncenoeababcdf...
+...nooondnnddcbclmc...
+....oooomcdmolbdmd....
+....nooooccdcccld.....
+.....oooiccdcddd......
+.....noodcdhdcac......
+.....egmegnjccc.......
+.....bbbcdncd.........
+.....bbbaclc..........
+....cbbbaed...........
+....bbbbak............
+....bbbab.............
+...cbbbaf.............
+...bbbaco.............
+--
+██╗      █████╗ ███╗   ██╗██╗██╗   ██╗███████╗
+██║     ██╔══██╗████╗  ██║██║██║   ██║██╔════╝
+██║     ███████║██╔██╗ ██║██║██║   ██║███████╗
+██║     ██╔══██║██║╚██╗██║██║██║   ██║╚════██║
+███████╗██║  ██║██║ ╚████║██║╚██████╔╝███████║
+╚══════╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝ ╚═════╝ ╚══════╝
+EOF
+}
+
+# render_banner LOGO TRUECOLOR COLOR
+render_banner() {
+  banner_art | awk -v logo="$1" -v tc="$2" -v color="$3" -v pal="$LOGO_PALETTE" \
+    -v tagline="Local web security testing proxy · https://lanius.app" '
+    BEGIN {
+      n = split(pal, entries, " ")
+      for (i = 1; i <= n; i++) {
+        split(entries[i], kv, "=")
+        split(kv[2], c, ";")
+        code[kv[1]] = tc ? "2;" c[1] ";" c[2] ";" c[3] : "5;" c[4]
+      }
+      split("117 81 45 39 33 27", shade, " ")
+      esc = "\033["
+    }
+    /^--$/ { inword = 1; next }
+    !inword { art[++rows] = $0; next }
+    { word[++words] = $0 }
+    function wordline(i) {
+      if (i >= 1 && i <= words)
+        return color ? esc "1;38;5;" shade[i] "m" word[i] esc "0m" : word[i]
+      if (i == words + 2)
+        return color ? esc "2m" tagline esc "0m" : tagline
+      return ""
+    }
+    END {
+      if (!logo) {
+        for (i = 1; i <= words + 2; i++) print "  " wordline(i)
+        exit
+      }
+      lines = int((rows + 1) / 2)
+      offset = int((lines - words - 2) / 2)
+      for (l = 1; l <= lines; l++) {
+        top = art[2 * l - 1]
+        bottom = art[2 * l]
+        out = "  "
+        for (x = 1; x <= length(top); x++) {
+          t = substr(top, x, 1)
+          b = substr(bottom, x, 1)
+          if (b == "") b = "."
+          if (t == "." && b == ".") out = out " "
+          else if (b == ".") out = out esc "38;" code[t] "m▀" esc "0m"
+          else if (t == ".") out = out esc "38;" code[b] "m▄" esc "0m"
+          else out = out esc "38;" code[t] ";48;" code[b] "m▀" esc "0m"
+        }
+        text = wordline(l - offset)
+        if (text == "") print out
+        else print out "   " text
+      }
+    }'
+}
+
+banner() {
+  cols=$(tput cols 2>/dev/null || echo 80)
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *UTF-8* | *utf-8* | *UTF8* | *utf8*) utf8=1 ;;
+    *) utf8=0 ;;
+  esac
+  case "${COLORTERM:-}" in
+    truecolor | 24bit) truecolor=1 ;;
+    *) truecolor=0 ;;
+  esac
+  say ""
+  if [ "$utf8" = 1 ] && [ "$COLOR" = 1 ] && [ "$cols" -ge 78 ]; then
+    render_banner 1 "$truecolor" 1
+  elif [ "$utf8" = 1 ] && [ "$cols" -ge 52 ]; then
+    render_banner 0 0 "$COLOR"
+  else
+    say "  ${BOLD}Lanius${RESET} ${DIM}· local web security testing proxy${RESET}"
+  fi
+  say ""
+}
+
 usage() {
-  say "Usage: install.sh [--nightly] [--uninstall] [--help]"
+  say "Usage: install.sh [--nightly] [--force] [--uninstall] [--help]"
   say ""
   say "  curl -fsSL https://lanius.app/install.sh | sh"
   say "  curl -fsSL https://lanius.app/install.sh | sh -s -- --nightly"
@@ -87,7 +222,7 @@ sha256_of() {
   fi
 }
 
-# json_field FILE PLATFORM: the url of PLATFORM in a Tauri update manifest
+# platform_url FILE PLATFORM: the url of PLATFORM in a Tauri update manifest
 platform_url() {
   tr -d ' \t\r\n' <"$1" |
     sed -n "s/.*\"$2\":{[^}]*\"url\":\"\([^\"]*\)\".*/\1/p"
@@ -95,6 +230,25 @@ platform_url() {
 
 manifest_version() {
   tr -d ' \t\r\n' <"$1" | sed -n 's/^{"version":"\([^"]*\)".*/\1/p'
+}
+
+# version_cmp A B: prints lt, eq or gt. Versions are x.y.z with an
+# optional -prerelease; a release outranks its prereleases, and nightly
+# prereleases carry a timestamp, so they compare as plain strings.
+version_cmp() {
+  awk -v a="${1#v}" -v b="${2#v}" 'BEGIN {
+    if (a == b) { print "eq"; exit }
+    split(a, pa, "-"); split(b, pb, "-")
+    split(pa[1], ca, "."); split(pb[1], cb, ".")
+    for (i = 1; i <= 3; i++) {
+      if (ca[i] + 0 < cb[i] + 0) { print "lt"; exit }
+      if (ca[i] + 0 > cb[i] + 0) { print "gt"; exit }
+    }
+    ra = substr(a, length(pa[1]) + 2); rb = substr(b, length(pb[1]) + 2)
+    if (ra == "") { print "gt"; exit }
+    if (rb == "") { print "lt"; exit }
+    print (ra < rb) ? "lt" : "gt"
+  }'
 }
 
 detect_platform() {
@@ -151,9 +305,15 @@ verify() {
 
 # --- macOS -----------------------------------------------------------------
 
+# An existing install is updated where it is, so a user who keeps Lanius
+# in ~/Applications does not end up with a second copy.
 mac_install_dir() {
   if [ -n "${LANIUS_INSTALL_DIR:-}" ]; then
     printf '%s\n' "$LANIUS_INSTALL_DIR"
+  elif [ -d /Applications/Lanius.app ]; then
+    printf '%s\n' /Applications
+  elif [ -d "$HOME/Applications/Lanius.app" ]; then
+    printf '%s\n' "$HOME/Applications"
   elif [ -w /Applications ]; then
     printf '%s\n' /Applications
   else
@@ -161,9 +321,17 @@ mac_install_dir() {
   fi
 }
 
+# Prints nothing when Lanius is not installed.
+mac_installed_version() {
+  info="$(mac_install_dir)/Lanius.app/Contents/Info"
+  [ -f "$info.plist" ] || return 0
+  defaults read "$info" CFBundleShortVersionString 2>/dev/null || echo unknown
+}
+
+mac_running() { pgrep -xq Lanius 2>/dev/null; }
+
 install_mac() {
   archive="$1"
-  step "Unpacking"
   mkdir -p "$TMP/unpacked"
   tar -xzf "$archive" -C "$TMP/unpacked"
   [ -d "$TMP/unpacked/Lanius.app" ] || die "The archive does not contain Lanius.app"
@@ -172,12 +340,7 @@ install_mac() {
   mkdir -p "$dir"
   target="$dir/Lanius.app"
 
-  if pgrep -xq Lanius 2>/dev/null; then
-    warn "Lanius is running; quit it and reopen after the install finishes"
-  fi
   if [ -d "$target" ]; then
-    previous=$(defaults read "$target/Contents/Info" CFBundleShortVersionString 2>/dev/null || true)
-    [ -n "$previous" ] && say "${DIM}   replacing $previous${RESET}"
     rm -rf "$target"
   fi
   mv "$TMP/unpacked/Lanius.app" "$target"
@@ -212,9 +375,27 @@ linux_paths() {
   app_dir="${LANIUS_INSTALL_DIR:-$data/lanius}"
   appimage="$app_dir/Lanius.AppImage"
   icon="$app_dir/lanius.png"
+  version_file="$app_dir/VERSION"
   bin_dir="$HOME/.local/bin"
   link="$bin_dir/lanius"
   desktop="$data/applications/lanius.desktop"
+}
+
+# An AppImage carries no version this script can read, so the installer
+# records the one it put there. Prints nothing when Lanius is not installed.
+linux_installed_version() {
+  linux_paths
+  [ -e "$appimage" ] || return 0
+  if [ -s "$version_file" ]; then
+    head -n 1 "$version_file"
+  else
+    echo unknown
+  fi
+}
+
+linux_running() {
+  linux_paths
+  pgrep -f "$appimage" >/dev/null 2>&1
 }
 
 has_libfuse2() {
@@ -252,6 +433,7 @@ fuse_hint() {
   esac
 }
 
+# install_linux FILE VERSION
 install_linux() {
   file="$1"
   linux_paths
@@ -259,6 +441,7 @@ install_linux() {
 
   chmod +x "$file"
   mv -f "$file" "$appimage"
+  printf '%s\n' "$2" >"$version_file"
   ok "Installed to $appimage"
 
   if [ -e "$link" ] && [ ! -L "$link" ]; then
@@ -310,7 +493,7 @@ uninstall_linux() {
     rm -f "$link"
     ok "Removed $link"
   fi
-  for path in "$appimage" "$icon" "$desktop"; do
+  for path in "$appimage" "$icon" "$version_file" "$desktop"; do
     if [ -e "$path" ]; then
       rm -f "$path"
       ok "Removed $path"
@@ -325,9 +508,11 @@ main() {
   setup_colors
   channel=stable
   action=install
+  force=0
   for arg in "$@"; do
     case "$arg" in
       --nightly) channel=nightly ;;
+      --force) force=1 ;;
       --uninstall) action=uninstall ;;
       -h | --help)
         usage
@@ -341,6 +526,7 @@ main() {
   done
 
   detect_platform
+  banner
 
   if [ "$action" = uninstall ]; then
     step "Uninstalling Lanius"
@@ -363,9 +549,13 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
+  say "  ${DIM}$PLATFORM · $channel channel${RESET}"
   say ""
-  say "  ${BOLD}Lanius${RESET} ${DIM}installer · $PLATFORM · $channel${RESET}"
-  say ""
+
+  case "$PLATFORM" in
+    darwin-*) installed=$(mac_installed_version) ;;
+    linux-*) installed=$(linux_installed_version) ;;
+  esac
 
   step "Looking up the latest $channel release"
   fetch "$release/latest.json" "$TMP/latest.json" ||
@@ -376,25 +566,68 @@ main() {
   name=${url##*/}
   ok "Lanius ${version:-?} ($name)"
 
+  verb=Installing
+  if [ -n "$installed" ]; then
+    verb=Updating
+    if [ "$installed" = unknown ] || [ -z "$version" ]; then
+      say "${DIM}   Replacing the existing install${RESET}"
+    else
+      case "$(version_cmp "$installed" "$version")" in
+        eq)
+          if [ "$force" = 0 ]; then
+            ok "Lanius $installed is already up to date"
+            say "${DIM}   To reinstall it, run this again with --force${RESET}"
+            say ""
+            return 0
+          fi
+          verb=Reinstalling
+          ;;
+        gt)
+          if [ "$force" = 0 ]; then
+            warn "The installed Lanius $installed is newer than the $channel release $version"
+            if [ "$channel" = stable ]; then
+              say "     Update the nightly with --nightly, or switch to stable with --force"
+            else
+              say "     Replace it anyway with --force"
+            fi
+            say ""
+            return 0
+          fi
+          verb=Downgrading
+          ;;
+      esac
+      say "   ${BOLD}$installed${RESET} ${CYAN}→${RESET} ${BOLD}$version${RESET}"
+    fi
+  fi
+
   step "Downloading"
   fetch_progress "$url" "$TMP/$name" || die "Download failed: $url"
   verify "$TMP/$name" "$name" "${url%/*}/SHA256SUMS"
 
   INSTALLED_HINT=""
+  running=0
+  step "$verb"
   case "$PLATFORM" in
     darwin-*)
-      step "Installing"
+      mac_running && running=1
       install_mac "$TMP/$name"
       ;;
     linux-*)
-      step "Installing"
-      install_linux "$TMP/$name"
+      linux_running && running=1
+      install_linux "$TMP/$name" "$version"
       ;;
   esac
 
   say ""
-  say "  ${GREEN}${BOLD}Lanius ${version} is ready.${RESET} Start it with: ${BOLD}${INSTALLED_HINT}${RESET}"
-  say "  ${DIM}Updates install from inside the app.${RESET}"
+  if [ "$verb" = Installing ]; then
+    say "  ${GREEN}${BOLD}Lanius ${version} is ready.${RESET} Start it with: ${BOLD}${INSTALLED_HINT}${RESET}"
+  else
+    say "  ${GREEN}${BOLD}Lanius is now ${version}.${RESET}"
+  fi
+  if [ "$running" = 1 ]; then
+    warn "Lanius is still running the old version; quit and reopen it to finish"
+  fi
+  say "  ${DIM}Later updates install from inside the app, or run this again.${RESET}"
   say ""
 }
 
