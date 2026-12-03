@@ -285,18 +285,23 @@ detect_platform() {
 
 # verify FILE NAME SUMS_URL
 verify() {
-  if ! fetch "$3" "$TMP/SHA256SUMS" 2>/dev/null; then
-    warn "This release publishes no SHA256SUMS; skipping the checksum check"
-    return 0
-  fi
-  expected=$(awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$TMP/SHA256SUMS")
-  if [ -z "$expected" ]; then
-    die "SHA256SUMS does not list $2"
-  fi
-  actual=$(sha256_of "$1") || {
-    warn "No sha256sum or shasum found; skipping the checksum check"
-    return 0
-  }
+  # v0.8.0 predates SHA256SUMS. Use its published GitHub asset digests.
+  case "$3" in
+    "https://github.com/$REPO/releases/download/v0.8.0/SHA256SUMS")
+      case "$2" in
+        Lanius-macos-arm64.app.tar.gz) expected=40e2bcac903c20ebc3cfb276ecaaf3d80fb35ae1c088f5d9930ccebb8c1c0dd4 ;;
+        Lanius-macos-x86_64.app.tar.gz) expected=adc12810317ca82c64b5de5f85055248a925ce7df194fc8e7b06c6dc56c6fbfd ;;
+        Lanius_0.8.0_amd64.AppImage) expected=aa155205775177a9b7de56ac89f8fdae418a93976dd0dacdbb0b7c6fdef1b607 ;;
+        *) die "Unknown v0.8.0 asset: $2" ;;
+      esac
+      ;;
+    *)
+      fetch "$3" "$TMP/SHA256SUMS" || die "Could not download SHA256SUMS"
+      expected=$(awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$TMP/SHA256SUMS")
+      [ -n "$expected" ] || die "SHA256SUMS does not list $2"
+      ;;
+  esac
+  actual=$(sha256_of "$1") || die "sha256sum or shasum is required"
   if [ "$actual" != "$expected" ]; then
     die "Checksum mismatch for $2 (expected $expected, got $actual)"
   fi
@@ -328,7 +333,7 @@ mac_installed_version() {
   defaults read "$info" CFBundleShortVersionString 2>/dev/null || echo unknown
 }
 
-mac_running() { pgrep -xq Lanius 2>/dev/null; }
+mac_running() { pgrep -x Lanius >/dev/null 2>&1; }
 
 install_mac() {
   archive="$1"

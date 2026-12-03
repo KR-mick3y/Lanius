@@ -180,14 +180,11 @@ function Install-Lanius {
 
         $sums = Join-Path $tmp 'SHA256SUMS'
         $sumsUrl = $url.Substring(0, $url.LastIndexOf('/')) + '/SHA256SUMS'
-        $haveSums = $true
-        try {
+        # v0.8.0 predates SHA256SUMS. Use its published GitHub asset digest.
+        if ($url -ceq "https://github.com/$repo/releases/download/v0.8.0/Lanius_0.8.0_x64-setup.exe") {
+            $expected = '4aad7a8eea1ff09e784ad6d10f4586baac93cf0d73e982335022413232a3667e'
+        } else {
             Invoke-WebRequest -UseBasicParsing -Uri $sumsUrl -OutFile $sums
-        } catch {
-            $haveSums = $false
-            Write-Warn 'This release publishes no SHA256SUMS; skipping the checksum check'
-        }
-        if ($haveSums) {
             $expected = $null
             foreach ($line in Get-Content -LiteralPath $sums) {
                 $parts = $line -split '\s+', 2
@@ -197,12 +194,12 @@ function Install-Lanius {
                 }
             }
             if (-not $expected) { throw "SHA256SUMS does not list $name." }
-            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
-            if ($actual -ne $expected) {
-                throw "Checksum mismatch for $name (expected $expected, got $actual)."
-            }
-            Write-Ok 'Checksum verified'
         }
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+        if ($actual -ne $expected) {
+            throw "Checksum mismatch for $name (expected $expected, got $actual)."
+        }
+        Write-Ok 'Checksum verified'
 
         if (Get-Process -Name 'lanius' -ErrorAction SilentlyContinue) {
             Write-Warn 'Lanius is running; the installer will ask it to close'
