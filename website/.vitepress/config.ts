@@ -8,6 +8,31 @@ const vueServerRenderer = fileURLToPath(import.meta.resolve('vue/server-renderer
 
 const repo = 'https://github.com/mirusu400/Lanius'
 
+// This function is embedded in the page head and runs before hydration.
+function selectHomepageLanguage() {
+  const key = 'lanius-homepage-language'
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element)) return
+    const link = event.target.closest<HTMLAnchorElement>(
+      '.VPNavBarTranslations a, .VPNavScreenTranslations a, .VPNavBarExtra .translations a'
+    )
+    if (!link || !['/', '/ko/'].includes(link.pathname)) return
+    try {
+      localStorage.setItem(key, link.pathname === '/ko/' ? 'ko' : 'en')
+    } catch { /* Storage may be disabled. */ }
+  }, true)
+
+  if (location.pathname !== '/' && location.pathname !== '/index.html') return
+  let language
+  try { language = localStorage.getItem(key) } catch { /* Use browser settings. */ }
+  if (language !== 'ko' && language !== 'en') {
+    language = (navigator.languages.length ? navigator.languages : [navigator.language])
+      .map(tag => tag.toLowerCase().split('-')[0])
+      .find(tag => tag === 'ko' || tag === 'en')
+  }
+  if (language === 'ko') location.replace('/ko/' + location.search + location.hash)
+}
+
 export default defineConfig({
   title: 'Lanius',
   description: 'The local-first web security workspace built on mitmproxy for humans and AI agents.',
@@ -30,6 +55,7 @@ export default defineConfig({
     },
   },
   head: [
+    ['script', {}, `(${selectHomepageLanguage.toString()})()`],
     ['link', { rel: 'icon', href: '/app_icon.png' }],
     ['meta', { property: 'og:title', content: 'Lanius' }],
     ['meta', { property: 'og:description', content: 'The local-first web security workspace built on mitmproxy for humans and AI agents.' }],
