@@ -7,13 +7,60 @@ so the strict mode refuses them outright.
 
 from __future__ import annotations
 
+import ipaddress
+import posixpath
+import re
+import socket
 import time
 from typing import Any
+from urllib.parse import unquote
 
 from mitmproxy import dns, http, tcp, udp
 
 BLOCKED_METADATA = "lanius.scope_egress_blocked"
 RAW_BLOCKED_ERROR = "Lockdown scope guard blocked raw proxy traffic"
+
+
+def _scope_hosts(request: http.Request) -> set[str]:
+    hosts = {request.host, request.pretty_host}
+    for host in tuple(hosts):
+        literal = host.rstrip(".")
+        if ":" in literal:
+            try:
+                ipv6 = ipaddress.IPv6Address(literal)
+            except ValueError:
+                continue
+            hosts.add(str(ipv6))
+            if ipv6.ipv4_mapped is not None:
+                hosts.add(str(ipv6.ipv4_mapped))
+        elif literal[:1].isdigit():
+            # Numeric, octal, hex and shortened IPv4 literals can all name
+            # the same socket destination. inet_aton does no DNS lookup.
+            try:
+                hosts.add(socket.inet_ntoa(socket.inet_aton(literal)))
+            except (OSError, ValueError):
+                pass
+    return hosts
+
+
+def _scope_paths(path: str) -> set[str]:
+    """Check the wire spelling and the paths a decoding origin could serve."""
+    paths = set()
+    for _ in range(5):
+        if re.search(r"[\x00-\x1f\x7f]", path):
+            return set()
+        paths.add(path)
+        slashes = path.replace("\\", "/")
+        normalized = posixpath.normpath("/" + slashes.lstrip("/"))
+        if normalized != "/" and slashes.endswith(("/", "/.", "/..")):
+            normalized += "/"
+        paths.add(normalized)
+        decoded = unquote(path)
+        if decoded == path:
+            return paths
+        path = decoded
+    # Do not authorize paths whose interpretation is still changing.
+    return set()
 
 
 class ScopeEgressEarlyAddon:
@@ -63,7 +110,7 @@ class ScopeEgressGuardAddon:
         if not self.active:
             return
         request = flow.request
-        for host in dict.fromkeys((request.host, request.pretty_host)):
+        for host in _scope_hosts(request):
             if not self.scope.could_contain_origin("https", host, request.port):
                 self._block_http(flow, host=host)
                 return
@@ -98,10 +145,11 @@ class ScopeEgressGuardAddon:
             return True
         request = flow.request
         path = request.path.split("?", 1)[0] or "/"
+        paths = _scope_paths(path)
         # Host/:authority is editable independently from the socket target.
         # Both must be scoped before either destination is authorized.
-        for host in dict.fromkeys((request.host, request.pretty_host)):
-            if self.scope.contains(request.scheme, host, request.port, path):
+        for host in _scope_hosts(request):
+            if paths and all(self.scope.contains(request.scheme, host, request.port, p) for p in paths):
                 continue
             if publish:
                 self._mark_and_publish(

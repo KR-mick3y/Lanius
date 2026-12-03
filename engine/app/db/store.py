@@ -43,6 +43,7 @@ EGRESS_IP_ESTIMATE_GRACE_SECONDS = 300
 class HistoryQueryCancelled(Exception):
     """The requesting client no longer needs this history page."""
 
+from .database_import import validate_project_state
 from .schema import migrate
 from .search_index import MIGRATION as SEARCH_MIGRATION
 from typing import TYPE_CHECKING
@@ -1940,7 +1941,9 @@ class FlowStore:
         scope = data.get("scope") or []
         workspace = data.get("workspace") or {}
         settings = data.get("settings") or {}
-        flows = data.get("flows") or []
+        flows = data.get("flows", [])
+        if not isinstance(flows, list):
+            raise ValueError("project flows must be a list")
         issues = data.get("issues") or []
         fuzzer_runs = data.get("fuzzer_runs") or []
         egress_ip_observations = data.get("egress_ip_observations") or []
@@ -1955,7 +1958,8 @@ class FlowStore:
                 self._conn.execute("DELETE FROM fuzzer_results")
                 self._conn.execute("DELETE FROM fuzzer_runs")
                 self._conn.execute("DELETE FROM egress_ip_observations")
-                if flows:
+                if "flows" in data:
+                    self._conn.execute("DELETE FROM websocket_messages")
                     self._conn.execute("DELETE FROM flows")
                     self._conn.execute(
                         "UPDATE flow_request_sequence SET next_value = 1 WHERE singleton = 1"
@@ -2064,6 +2068,8 @@ class FlowStore:
                         imported_issues += 1
                     except Exception:
                         logger.warning("skipping an unreadable issue during import")
+
+                validate_project_state(self._conn)
 
             self.media_body_limit_mb = read_limit(self.get_setting(MEDIA_BODY_LIMIT_SETTING))
 

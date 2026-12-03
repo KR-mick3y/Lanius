@@ -166,3 +166,20 @@ def remove_http_protocol_columns(conn):
         conn.execute(f"ALTER TABLE flows DROP COLUMN {column}")
     if "http_mode" in {row[1] for row in conn.execute("PRAGMA table_info(fuzzer_runs)")}:
         conn.execute("ALTER TABLE fuzzer_runs DROP COLUMN http_mode")
+
+
+@pytest.mark.parametrize("mutation", [
+    "CREATE UNIQUE INDEX extra ON flows(host)",
+    "UPDATE scope_rules SET match_type='regex', host='['",
+    """INSERT INTO fuzzer_runs
+       (id,mode,url,template,total,status,started_at,payload_sets,concurrency,delay)
+       VALUES ('invalid','sniper','/', '',0,'completed',1,'[]',0,0)""",
+])
+def test_rejects_a_backup_that_would_break_capture_or_startup(tmp_path, mutation):
+    path = tmp_path / "invalid.sqlite"
+    source = make_backup(path)
+    with source._conn:
+        source._conn.execute(mutation)
+    source.close()
+    with pytest.raises(ValueError):
+        prepare_database(path)

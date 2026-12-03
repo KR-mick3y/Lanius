@@ -13,6 +13,7 @@ from mitmproxy import http
 from mitmproxy.connection import Client, Server
 
 from .. import charset
+from ..content_encoding import decode_content, encode_content
 from ..db.store import FlowStore
 from ..events import EventBroker
 from ..request_history import remember_auto_modified, remember_original
@@ -25,6 +26,7 @@ from ..response_history import (
 
 Phase = Literal["request", "response"]
 Target = Literal["url", "headers", "body", "message"]
+MAX_RULE_BODY_BYTES = 4 * 1024 * 1024
 SETTING = "match_replace_rules"
 PRESETS_VERSION_SETTING = "match_replace_presets_version"
 PRESETS_VERSION = "1"
@@ -242,48 +244,51 @@ def apply_rules(
             message = flow.request if phase == "request" else flow.response
             if message is not None:
                 _replace_headers(message.headers, rule)
-        elif rule.target == "message":
-            message = flow.request if phase == "request" else flow.response
-            if message is not None and message.raw_content is not None:
-                raw = render_message(message, phase)
-                replaced = rule.substitute(raw)
-                if replaced != raw:
-                    try:
-                        updated = parse_message(message, phase, replaced)
-                    except (MatchReplaceError, ValueError, UnicodeError, TypeError) as exc:
-                        if strict:
-                            raise MatchReplaceError(str(exc)) from exc
-                        logger.warning("skipping invalid whole-message replacement: %s", exc)
-                        continue
-                    if phase == "request":
-                        assert isinstance(updated, http.Request)
-                        flow.request = updated
-                    else:
-                        assert isinstance(updated, http.Response)
-                        flow.response = updated
         else:
             message = flow.request if phase == "request" else flow.response
-            if message is not None and message.raw_content is not None:
-                # ``content`` is the logical, uncompressed body. Setting it
-                # asks mitmproxy to reapply Content-Encoding and fix the
-                # length, so a gzip request remains a valid gzip request.
-                content = message.get_content(strict=False)
-                text = charset.decode_body(
-                    message.headers.get("content-type"), content
-                )
-                replaced = rule.substitute(text)
-                if replaced != text:
-                    encoded = charset.encode(
-                        replaced,
-                        charset.charset_of(
-                            message.headers.get("content-type"),
-                            content,
-                        ),
-                    )
-                    message.content = encoded
+            if message is None or message.raw_content is None:
+                continue
+            try:
+                content = _rule_content(message)
+                if rule.target == "message":
+                    raw = render_message(message, phase, content)
+                    replaced = rule.substitute(raw)
+                    if replaced != raw:
+                        updated = parse_message(message, phase, replaced, content)
+                        if phase == "request":
+                            assert isinstance(updated, http.Request)
+                            flow.request = updated
+                        else:
+                            assert isinstance(updated, http.Response)
+                            flow.response = updated
+                else:
+                    media_type = message.headers.get("content-type")
+                    text = charset.decode_body(media_type, content)
+                    replaced = rule.substitute(text)
+                    if replaced != text:
+                        encoded = charset.encode(replaced, charset.charset_of(media_type, content))
+                        message.raw_content = encode_content(encoded, message.headers.get("content-encoding"))
+                        if "transfer-encoding" not in message.headers:
+                            message.headers["content-length"] = str(len(message.raw_content))
+            except (ValueError, TypeError) as exc:
+                if strict:
+                    raise MatchReplaceError(str(exc)) from exc
+                logger.debug("Skipping body replacement: %s", exc)
 
 
-def render_message(message: http.Message, phase: Phase) -> str:
+def _rule_content(message: http.Message) -> bytes:
+    wire = message.raw_content or b""
+    if len(wire) > MAX_RULE_BODY_BYTES:
+        raise MatchReplaceError("body exceeds the Match & Replace size limit")
+    try:
+        return decode_content(
+            wire, message.headers.get("content-encoding"), max_output_bytes=MAX_RULE_BODY_BYTES
+        ) or b""
+    except ValueError as exc:
+        raise MatchReplaceError(str(exc)) from exc
+
+
+def render_message(message: http.Message, phase: Phase, content: bytes) -> str:
     """A readable full HTTP message, with the logical decoded body."""
     if phase == "request":
         assert isinstance(message, http.Request)
@@ -292,14 +297,13 @@ def render_message(message: http.Message, phase: Phase) -> str:
         assert isinstance(message, http.Response)
         start = f"{message.http_version} {message.status_code} {message.reason}".rstrip()
     headers = "\r\n".join(f"{name}: {value}" for name, value in message.headers.items(multi=True))
-    content = message.get_content(strict=False) or b""
     body = charset.decode_body(message.headers.get("content-type"), content)
     head = f"{start}\r\n{headers}" if headers else start
     return f"{head}\r\n\r\n{body}"
 
 
 def parse_message(
-    message: http.Message, phase: Phase, raw: str
+    message: http.Message, phase: Phase, raw: str, original_content: bytes
 ) -> http.Message:
     """Parse a replacement into a copy, leaving live traffic intact on error."""
     normalized = raw.replace("\r\n", "\n")
@@ -348,7 +352,6 @@ def parse_message(
         updated.status_code = status
         updated.reason = parts[2] if len(parts) > 2 else ""
     body_text = body if separator else ""
-    original_content = message.get_content(strict=False) or b""
     original_encoding = charset.charset_of(
         message.headers.get("content-type"), original_content
     )
@@ -364,8 +367,8 @@ def parse_message(
         body_bytes = charset.encode(
             body_text, charset.charset_of(updated.headers.get("content-type"), None)
         )
-    updated.content = body_bytes
-    if "content-length" in updated.headers:
+    updated.raw_content = encode_content(body_bytes, updated.headers.get("content-encoding"))
+    if "transfer-encoding" not in updated.headers:
         updated.headers["content-length"] = str(len(updated.raw_content or b""))
     return updated
 
@@ -381,22 +384,22 @@ def preview(raw: str, phase: str, values: list[dict[str, Any]]) -> str:
     flow = http.HTTPFlow(client, server)
     if selected == "request":
         flow.request = http.Request.make("GET", "http://preview.local/")
-        request = parse_message(flow.request, "request", raw)
+        request = parse_message(flow.request, "request", raw, b"")
         assert isinstance(request, http.Request)
         flow.request = request
     else:
         flow.request = http.Request.make("GET", "http://preview.local/")
         flow.response = http.Response.make(200, b"")
-        response = parse_message(flow.response, "response", raw)
+        response = parse_message(flow.response, "response", raw, b"")
         assert isinstance(response, http.Response)
         flow.response = response
     message = flow.request if selected == "request" else flow.response
     assert message is not None
-    before = render_message(message, selected)
+    before = render_message(message, selected, _rule_content(message))
     apply_rules(flow, selected, rules, strict=True)
     message = flow.request if selected == "request" else flow.response
     assert message is not None
-    after = render_message(message, selected)
+    after = render_message(message, selected, _rule_content(message))
     return raw if before == after else after
 
 

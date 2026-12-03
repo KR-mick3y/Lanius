@@ -48,6 +48,10 @@ class ScopeRule:
             raise ScopeError(f"invalid match type: {self.match_type!r}")
         if self.protocol not in ("any", "http", "https"):
             raise ScopeError(f"invalid protocol: {self.protocol!r}")
+        if not isinstance(self.host, str) or not isinstance(self.path, str):
+            raise ScopeError("host and path must be strings")
+        if self.port is not None and (type(self.port) is not int or not 0 <= self.port <= 65535):
+            raise ScopeError("invalid scope port")
         if self.match_type == "regex":
             for pattern in (self.host, self.path):
                 try:
@@ -72,7 +76,7 @@ class ScopeRule:
             return False
         if self.port is not None and self.port != port:
             return False
-        return _match(self.host, host, self.match_type) and _match(
+        return self._matches_host(host) and _match(
             self.path, path, self.match_type
         )
 
@@ -82,7 +86,16 @@ class ScopeRule:
             return False
         if self.port is not None and self.port != port:
             return False
-        return _match(self.host, host, self.match_type)
+        return self._matches_host(host)
+
+    def _matches_host(self, host: str) -> bool:
+        host = host.rstrip(".")
+        if self.match_type == "glob":
+            return _match(self.host.rstrip(".") or self.host, host, self.match_type)
+        # A DNS root label is optional, including for explicitly dotted regexes.
+        return _match(self.host, host, "regex") or (
+            self.kind == "exclude" and _match(self.host, host + ".", "regex")
+        )
 
 
 def _match(pattern: str, value: str, match_type: MatchType) -> bool:

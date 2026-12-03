@@ -484,16 +484,16 @@ def test_stop_waits_for_project_import(client, target):
         "delay": 5,
     }).json()
     store = client.app.state.store
-    original_import = store.import_project
+    original_restore = store.restore_database
     importing = threading.Event()
     release = threading.Event()
 
-    def delayed_import(payload):
+    def delayed_restore(path, **kwargs):
         importing.set()
         assert release.wait(5)
-        return original_import(payload)
+        return original_restore(path, **kwargs)
 
-    store.import_project = delayed_import
+    store.restore_database = delayed_restore
     with ThreadPoolExecutor(max_workers=2) as pool:
         import_request = pool.submit(client.post, "/api/project/import", json=exported)
         try:

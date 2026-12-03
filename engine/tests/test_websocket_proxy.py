@@ -230,3 +230,41 @@ async def test_scope_restriction_applies_to_each_websocket_frame(tmp_path):
         assert [row["content"] for row in store.page_websocket_messages()["items"]] == ["allowed"]
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("action", ["disable", "drop", "disconnect"])
+async def test_release_while_frame_is_being_saved(tmp_path, monkeypatch, action):
+    import threading
+
+    store = FlowStore(tmp_path / "held.sqlite")
+    addon = WebSocketProxyAddon(EventBroker(), store=store)
+    flow = websocket_flow()
+    flow.websocket.messages.append(WebSocketMessage(1, True, b"held"))
+    addon.set_rules(enabled=True)
+    started, release = threading.Event(), threading.Event()
+    append = store.append_websocket_message
+
+    def slow_append(item, content):
+        started.set()
+        assert release.wait(timeout=5)
+        return append(item, content)
+
+    monkeypatch.setattr(store, "append_websocket_message", slow_append)
+    task = asyncio.create_task(addon.websocket_message(flow))
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        if action == "disable":
+            addon.set_rules(enabled=False)
+        elif action == "drop":
+            addon.drop_all()
+        else:
+            addon.websocket_end(flow)
+    finally:
+        release.set()
+    try:
+        await asyncio.wait_for(task, 3)
+        [row] = store.page_websocket_messages()["items"]
+        assert not addon.paused and not row["paused"]
+        assert row["dropped"] == (action != "disable")
+    finally:
+        store.close()

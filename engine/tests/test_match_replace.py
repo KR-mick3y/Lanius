@@ -208,3 +208,33 @@ def test_entire_message_reencodes_gzip_body(addon) -> None:
     addon.request(flow)
     assert gzip.decompress(flow.request.raw_content or b"") == b"after"
     assert flow.request.headers["content-length"] == str(len(flow.request.raw_content or b""))
+
+
+@pytest.mark.parametrize("target", ["body", "message"])
+@pytest.mark.parametrize("coding", ["gzip", "bz2"])
+def test_coded_body_rules_skip_oversized_or_unsupported_bodies(addon, monkeypatch, target, coding):
+    import bz2
+
+    monkeypatch.setattr("app.addons.match_replace.MAX_RULE_BODY_BYTES", 1024)
+    addon.replace_rules([
+        {"phase": "response", "target": target, "match": "secret", "replace": "public"},
+        {"phase": "response", "target": "headers", "match": "before", "replace": "after"},
+    ])
+    flow = tflow.tflow(resp=True)
+    data = b"secret" * 200
+    wire = gzip.compress(data) if coding == "gzip" else bz2.compress(data)
+    flow.response.headers["Content-Encoding"] = coding
+    flow.response.headers["X-State"] = "before"
+    flow.response.raw_content = wire
+    addon.response(flow)
+    assert flow.response.raw_content == wire
+    assert flow.response.headers["X-State"] == "after"
+
+
+def test_message_edit_preserves_all_gzip_members(addon):
+    addon.replace_rules([{"target": "message", "match": "before", "replace": "after"}])
+    wire = gzip.compress(b"before") + gzip.compress(b" tail")
+    flow = tflow.tflow(req=tutils.treq(content=wire), resp=False)
+    flow.request.headers["Content-Encoding"] = "gzip"
+    addon.request(flow)
+    assert gzip.decompress(flow.request.raw_content) == b"after tail"

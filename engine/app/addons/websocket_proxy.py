@@ -39,6 +39,7 @@ class HeldMessage:
     flow: http.HTTPFlow
     message: Any
     future: asyncio.Future[None]
+    recorded: bool = False
 
 
 class WebSocketProxyAddon:
@@ -90,27 +91,51 @@ class WebSocketProxyAddon:
             )
         )
         item = self._message(flow, message_id, message, paused=should_hold)
-        if self.store is not None:
-            item["seq"] = await asyncio.to_thread(
-                self.store.append_websocket_message, item, bytes(message.content)
-            )
-            # mitmproxy keeps every frame on the live flow as well. Once an
-            # older frame is durable, bound that copy for connections that
-            # stay open for days. The current frame remains for later addons.
-            if len(flow.websocket.messages) > self.flow_history_limit:
-                del flow.websocket.messages[:-self.flow_history_limit]
-        if self.store is None:
-            self.messages.append(item)
-        self.broker.publish(
-            "websocket.intercepted" if should_hold else "websocket.message", item
-        )
-        if not should_hold:
-            return
-
-        future = asyncio.get_running_loop().create_future()
-        self.paused[message_id] = HeldMessage(flow, message, future)
+        held = None
+        if should_hold:
+            held = HeldMessage(flow, message, asyncio.get_running_loop().create_future())
+            self.paused[message_id] = held
         try:
-            await future
+            if self.store is not None:
+                write = asyncio.create_task(asyncio.to_thread(
+                    self.store.append_websocket_message, item, bytes(message.content)
+                ))
+                try:
+                    item["seq"] = await asyncio.shield(write)
+                except asyncio.CancelledError:
+                    await write
+                    if held:
+                        await asyncio.to_thread(
+                            self.store.update_websocket_message,
+                            message_id, bytes(message.content), dropped=True,
+                        )
+                    raise
+                # mitmproxy keeps old frames on the live flow as well.
+                if len(flow.websocket.messages) > self.flow_history_limit:
+                    del flow.websocket.messages[:-self.flow_history_limit]
+            else:
+                self.messages.append(item)
+            if held:
+                held.recorded = True
+                if held.future.done():
+                    # A release during the insert could not update the row yet.
+                    item.update(_encoded(bytes(message.content), message.is_text))
+                    item.update(paused=False, dropped=message.dropped, size=len(message.content))
+                    if self.store is not None:
+                        await asyncio.to_thread(
+                            self.store.update_websocket_message,
+                            message_id, bytes(message.content), dropped=message.dropped,
+                        )
+            self.broker.publish(
+                "websocket.intercepted" if item["paused"] else "websocket.message", item
+            )
+            if held:
+                try:
+                    await held.future
+                except asyncio.CancelledError:
+                    if message_id in self.paused:
+                        self.drop(message_id)
+                    raise
         finally:
             self.paused.pop(message_id, None)
 
@@ -207,6 +232,11 @@ class WebSocketProxyAddon:
 
     def _resolve(self, message_id: str, action: str) -> None:
         held = self._held(message_id)
+        if not held.recorded:
+            self.paused.pop(message_id, None)
+            if not held.future.done():
+                held.future.set_result(None)
+            return
         if self.store is not None:
             self.store.update_websocket_message(
                 message_id, bytes(held.message.content), dropped=action == "drop"
@@ -217,6 +247,7 @@ class WebSocketProxyAddon:
                 item["dropped"] = action == "drop"
                 item.update(_encoded(held.message.content, held.message.is_text))
                 break
+        self.paused.pop(message_id, None)
         if not held.future.done():
             held.future.set_result(None)
         self.broker.publish(

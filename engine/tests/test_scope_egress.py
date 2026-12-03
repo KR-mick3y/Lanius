@@ -39,6 +39,25 @@ def http_flow(host: str, path: str = "/"):
     return tflow.tflow(req=tutils.treq(host=host, path=path.encode()))
 
 
+@pytest.mark.parametrize("host,path", [
+    ("private.test.", "/public"),
+    ("127.1", "/public"),
+    ("allowed.test", "/public/%2e%2e/private/item"),
+    ("allowed.test", "/public/%252e%252e/private/item"),
+    ("allowed.test", "/public/..%5cprivate/item"),
+])
+def test_scope_exclusions_cover_equivalent_request_targets(tmp_path, host, path):
+    store, scope, _policy, _broker, guard, _early = guarded(tmp_path)
+    try:
+        scope.add_rule(kind="exclude", host="private.test")
+        scope.add_rule(kind="exclude", host="127.0.0.1")
+        scope.add_rule(kind="exclude", host="allowed.test", path="/private/*")
+        assert not guard.allows_http(http_flow(host, path))
+        assert guard.allows_http(http_flow("allowed.test", "/public/item"))
+    finally:
+        store.close()
+
+
 def test_http_requests_are_killed_outside_scope(tmp_path) -> None:
     store, scope, _policy, broker, addon, early = guarded(tmp_path)
     scope.add_rule(host="allowed.test")
@@ -245,6 +264,7 @@ async def test_path_is_checked_before_any_upstream_connection(tmp_path) -> None:
     store = FlowStore(tmp_path / "live.sqlite")
     scope = ScopeManager(store)
     scope.add_rule(host="127.0.0.1", port=target_port, path="/allowed")
+    scope.add_rule(host="127.0.0.1", port=target_port, path="/allowed/*")
     policy = LockdownPolicy(store)
     policy.set_scope_egress(True)
     policy.set_project(True)
@@ -281,6 +301,7 @@ async def test_path_is_checked_before_any_upstream_connection(tmp_path) -> None:
         assert engine.master.addons.chain[0] is engine.scope_egress_early
 
         await request("/blocked")
+        await request("/allowed/%2e%2e/blocked")
         await asyncio.sleep(0)
         assert seen == []
         assert accepted == []

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import sqlite3
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..addons.fuzzer import FuzzerError, RunSpeed
+from ..addons.scope import ScopeError, ScopeRule
 from .schema import SCHEMA_VERSION, _MIGRATIONS, migrate, register_functions, register_search_functions
 
 SQLITE_HEADER = b"SQLite format 3\x00"
@@ -55,8 +58,24 @@ def _validate(conn: sqlite3.Connection) -> None:
             raise ValueError(f"not a recognized Lanius SQLite schema: {name}")
     core_tables = {table for kind, table, _ in expected.values() if kind == "table"}
     for name, (kind, table, _) in actual.items():
-        if name not in expected and (kind in {"trigger", "view"} or table in core_tables and kind != "index"):
+        if name not in expected and (kind in {"trigger", "view"} or table in core_tables):
             raise ValueError(f"unsupported SQLite schema object: {name}")
+
+
+def validate_project_state(conn: sqlite3.Connection) -> None:
+    """Verify data needed by engine startup before installing or committing it."""
+    try:
+        for kind, host, path, protocol, port, match_type in conn.execute(
+            "SELECT kind, host, path, protocol, port, match_type FROM scope_rules"
+        ):
+            ScopeRule(kind=kind, host=host, path=path, protocol=protocol, port=port, match_type=match_type)
+        for concurrency, delay, payloads in conn.execute(
+            "SELECT concurrency, delay, payload_sets FROM fuzzer_runs"
+        ):
+            RunSpeed(concurrency=concurrency, delay=delay)
+            json.loads(payloads)
+    except (ScopeError, FuzzerError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Invalid project data: {exc}") from exc
 
 
 def prepare_database(path: str | Path) -> PreparedDatabase:
@@ -76,6 +95,7 @@ def prepare_database(path: str | Path) -> PreparedDatabase:
                 # IF NOT EXISTS migrations can silently keep a preexisting
                 # table with the right name but incompatible columns.
                 _validate(target)
+                validate_project_state(target)
                 # Old held frames have no live connection to resume.
                 target.execute("UPDATE websocket_messages SET paused=0, dropped=1 WHERE paused=1")
                 target.commit()

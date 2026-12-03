@@ -96,6 +96,9 @@ EXPORT_BATCH_SIZE = 200
 # Bearer token MCP clients must send. Absent means no MCP authentication,
 # which is the default. A local secret: never exported or imported.
 MCP_AUTH_TOKEN_SETTING = "mcp_auth_token"
+LOCAL_TRUST_SETTINGS = (
+    MCP_AUTH_TOKEN_SETTING, TRUSTED_CA_SETTING, TLS_EXCEPTIONS_SETTING, TLS_INSECURE_SETTING,
+)
 # A detail pane is an inspection window, not a bulk-body transport.  The raw
 # bytes remain in SQLite and can be fetched in explicit chunks below.
 FLOW_BODY_PREVIEW_BYTES = 256 * 1024
@@ -922,7 +925,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await engine.restart_for_scope_egress()
         broker.publish("scope.changed", scope.as_dict())
 
-    async def import_sqlite(prepared: PreparedDatabase) -> dict[str, Any]:
+    async def import_sqlite(
+        prepared: PreparedDatabase, *, preserve_settings: tuple[str, ...] = LOCAL_TRUST_SETTINGS,
+    ) -> dict[str, Any]:
         was_locked = lockdown.project_enabled
         was_scope_egress = lockdown.scope_egress_effective
         was_running = engine.running
@@ -938,12 +943,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await _apply_lockdown_to_plugins(True)
             await asyncio.to_thread(
                 store.restore_database, prepared.path,
-                preserve_settings=(
-                    MCP_AUTH_TOKEN_SETTING,
-                    TRUSTED_CA_SETTING,
-                    TLS_EXCEPTIONS_SETTING,
-                    TLS_INSECURE_SETTING,
-                ),
+                preserve_settings=preserve_settings,
                 keep_enabled=(PROJECT_SETTING, SCOPE_EGRESS_SETTING),
             )
             can_resume = False
@@ -967,6 +967,112 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await egress_ip.start()
         broker.publish("project.imported", prepared.counts)
         return {"ok": True, **prepared.counts, "warnings": warnings}
+
+    async def import_json(payload: dict[str, Any], burp_plan: BurpImportPlan | None) -> dict[str, Any]:
+        was_locked = lockdown.project_enabled
+        was_scope_egress = lockdown.scope_egress_effective
+        was_running = engine.running
+        if burp_plan is None:
+            # Shared project files may never write local trust or credentials,
+            # even transiently or if a later reload fails.
+            settings = payload.get("settings", {})
+            if not isinstance(settings, dict):
+                raise ValueError("project settings must be an object")
+            settings = dict(settings)
+            local_settings = (*LOCAL_TRUST_SETTINGS, ProxyEngine.UPSTREAM_AUTH_SETTING)
+            for key in local_settings:
+                settings.pop(key, None)
+            # An import may enable lockdown but must never persist a downgrade,
+            # including when a local setting changes while the file is read.
+            for key in (PROJECT_SETTING, SCOPE_EGRESS_SETTING):
+                if str(settings.get(key)) != "1":
+                    settings.pop(key, None)
+            payload = {**payload, "settings": settings}
+            if "flows" in payload:
+                # Build a fresh project: deleting rows in place also copies
+                # their freed SQLite pages into the next complete backup.
+                with tempfile.TemporaryDirectory(prefix="lanius_project_") as directory:
+                    path = Path(directory) / "project.sqlite"
+
+                    def stage() -> PreparedDatabase:
+                        with contextlib.closing(FlowStore(path)) as staged:
+                            counts = staged.import_project(payload)
+                            return PreparedDatabase(path, staged.all_settings(), counts)
+
+                    prepared = await asyncio.to_thread(stage)
+                    restored = await import_sqlite(prepared, preserve_settings=local_settings)
+                    return {**restored, "source": "lanius", "match_replace": 0, "listeners": 0, "skipped": 0}
+        await engine.fuzzer.stop_all()
+        await engine.replay.cancel_active()
+        await egress_ip.stop()
+        await engine.stop()
+        imported = False
+        try:
+            if burp_plan is None:
+                counts = await asyncio.to_thread(store.import_project, payload)
+            else:
+                counts = await asyncio.to_thread(
+                    store.import_settings_subset,
+                    scope=burp_plan.scope,
+                    settings=burp_plan.settings,
+                )
+            imported = True
+            if burp_plan is None:
+                engine.fuzzer.reload()
+            warnings: list[str] = list(burp_plan.warnings) if burp_plan else []
+            can_resume = False
+            try:
+                await apply_imported_project(was_locked, was_scope_egress)
+                can_resume = True
+            except Exception as exc:
+                logger.exception("could not apply all imported project settings")
+                warnings.append(
+                    f"Project imported, but the proxy remains stopped: {exc}"
+                )
+            if was_running and can_resume:
+                try:
+                    await engine.start()
+                except Exception as exc:
+                    warnings.append(
+                        f"Project imported, but the proxy could not restart: {exc}"
+                    )
+            broker.publish("project.imported", counts)
+            return {
+                "ok": True,
+                **counts,
+                "source": "burp" if burp_plan else "lanius",
+                "match_replace": burp_plan.match_replace if burp_plan else 0,
+                "listeners": burp_plan.listeners if burp_plan else 0,
+                "skipped": burp_plan.skipped if burp_plan else 0,
+                "warnings": warnings,
+            }
+        finally:
+            # An invalid upload leaves the old in-memory route intact.
+            # Bring it back because we stopped it before the database
+            # transaction began. A committed import reports restart
+            # failures above instead of silently reverting its route.
+            if not imported and was_running and not engine.running:
+                with contextlib.suppress(Exception):
+                    await engine.start()
+            await egress_ip.reload()
+            await egress_ip.start()
+
+    async def run_import(
+        project: PreparedDatabase | dict[str, Any], burp_plan: BurpImportPlan | None = None,
+    ) -> dict[str, Any]:
+        async with project_import_lock:
+            operation = (
+                import_sqlite(project) if isinstance(project, PreparedDatabase)
+                else import_json(project, burp_plan)
+            )
+            task = asyncio.create_task(operation)
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                # A disconnect must not release the lock before policy and
+                # runtime state have caught up with the committed database.
+                await task
+                raise
 
     @app.post("/api/project/import")
     async def import_project(
@@ -1010,15 +1116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise
             if isinstance(payload, PreparedDatabase):
                 prepared = payload
-                async with project_import_lock:
-                    restore_task = asyncio.create_task(import_sqlite(prepared))
-                    try:
-                        return await asyncio.shield(restore_task)
-                    except asyncio.CancelledError:
-                        # A committed restore must finish applying policy and
-                        # restarting the proxy before releasing the import lock.
-                        await restore_task
-                        raise
+                return await run_import(prepared)
             burp_plan: BurpImportPlan | None = None
             if settings_only and is_burp_settings(payload):
                 burp_plan = convert_burp_settings(payload)
@@ -1035,89 +1133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise ValueError(
                         "project settings import does not accept captured requests"
                     )
-            async with project_import_lock:
-                was_locked = lockdown.project_enabled
-                was_scope_egress = lockdown.scope_egress_effective
-                was_running = engine.running
-                # Trust decisions and local secrets are never imported: a shared
-                # project must not add a CA, relax TLS, or inject proxy credentials.
-                kept = {
-                    key: store.get_setting(key)
-                    for key in (
-                        TRUSTED_CA_SETTING,
-                        TLS_EXCEPTIONS_SETTING,
-                        TLS_INSECURE_SETTING,
-                        ProxyEngine.UPSTREAM_AUTH_SETTING,
-                        MCP_AUTH_TOKEN_SETTING,
-                    )
-                }
-                await engine.fuzzer.stop_all()
-                await engine.replay.cancel_active()
-                await egress_ip.stop()
-                await engine.stop()
-                imported = False
-                try:
-                    if burp_plan is None:
-                        import_payload = dict(payload)
-                        if isinstance(payload.get("settings"), dict):
-                            import_settings = dict(payload["settings"])
-                            import_settings.pop(ProxyEngine.UPSTREAM_AUTH_SETTING, None)
-                            import_settings.pop(MCP_AUTH_TOKEN_SETTING, None)
-                            import_payload["settings"] = import_settings
-                        counts = await asyncio.to_thread(
-                            store.import_project, import_payload
-                        )
-                    else:
-                        counts = await asyncio.to_thread(
-                            store.import_settings_subset,
-                            scope=burp_plan.scope,
-                            settings=burp_plan.settings,
-                        )
-                    imported = True
-                    if burp_plan is None:
-                        engine.fuzzer.reload()
-                    for key, value in kept.items():
-                        if value is None:
-                            store.delete_setting(key)
-                        else:
-                            store.set_setting(key, value)
-                    warnings: list[str] = list(burp_plan.warnings) if burp_plan else []
-                    can_resume = False
-                    try:
-                        await apply_imported_project(was_locked, was_scope_egress)
-                        can_resume = True
-                    except Exception as exc:
-                        logger.exception("could not apply all imported project settings")
-                        warnings.append(
-                            f"Project imported, but the proxy remains stopped: {exc}"
-                        )
-                    if was_running and can_resume:
-                        try:
-                            await engine.start()
-                        except Exception as exc:
-                            warnings.append(
-                                f"Project imported, but the proxy could not restart: {exc}"
-                            )
-                    broker.publish("project.imported", counts)
-                    return {
-                        "ok": True,
-                        **counts,
-                        "source": "burp" if burp_plan else "lanius",
-                        "match_replace": burp_plan.match_replace if burp_plan else 0,
-                        "listeners": burp_plan.listeners if burp_plan else 0,
-                        "skipped": burp_plan.skipped if burp_plan else 0,
-                        "warnings": warnings,
-                    }
-                finally:
-                    # An invalid upload leaves the old in-memory route intact.
-                    # Bring it back because we stopped it before the database
-                    # transaction began. A committed import reports restart
-                    # failures above instead of silently reverting its route.
-                    if not imported and was_running and not engine.running:
-                        with contextlib.suppress(Exception):
-                            await engine.start()
-                    await egress_ip.reload()
-                    await egress_ip.start()
+            return await run_import(payload, burp_plan)
         except (ValueError, sqlite3.DatabaseError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         finally:

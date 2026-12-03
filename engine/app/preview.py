@@ -154,6 +154,20 @@ def _spreadsheet_preview(archive: zipfile.ZipFile) -> dict[str, Any]:
         for item in strings.findall(f"{{{main}}}si"):
             shared.append("".join(node.text or "" for node in item.iter(f"{{{main}}}t")))
 
+    # Charge each occurrence of a shared string to the serialized response.
+    # The fixed allowances cover the surrounding compact JSON and separators.
+    remaining = MAX_PREVIEW_BYTES - 128
+
+    def charge(overhead: int, *values: str) -> None:
+        nonlocal remaining
+        remaining -= overhead
+        for value in values:
+            if len(value) > remaining:
+                raise PreviewTooLarge
+            remaining -= len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+        if remaining < 0:
+            raise PreviewTooLarge
+
     sheets = []
     all_sheets = workbook.findall(f"{{{main}}}sheets/{{{main}}}sheet")
     for sheet in all_sheets[:20]:
@@ -172,9 +186,13 @@ def _spreadsheet_preview(archive: zipfile.ZipFile) -> dict[str, Any]:
         path = "/".join(parts)
         if path not in archive.namelist():
             continue
+        name = sheet.attrib.get("name", "Sheet")
+        charge(24, name)
         root = _xml_part(archive, path)
         rows = []
         for row in root.findall(f"{{{main}}}sheetData/{{{main}}}row")[:MAX_SHEET_ROWS]:
+            number = row.attrib.get("r", "")
+            charge(24, number)
             cells = []
             for cell in row.findall(f"{{{main}}}c")[:MAX_SHEET_COLUMNS]:
                 value = cell.findtext(f"{{{main}}}v")
@@ -189,9 +207,11 @@ def _spreadsheet_preview(archive: zipfile.ZipFile) -> dict[str, Any]:
                     value = "".join(n.text or "" for n in inline.iter(f"{{{main}}}t")) if inline is not None else ""
                 elif cell_type == "b" and value is not None:
                     value = "TRUE" if value == "1" else "FALSE"
-                cells.append({"ref": cell.attrib.get("r", ""), "value": value or ""})
-            rows.append({"number": row.attrib.get("r", ""), "cells": cells})
-        sheets.append({"name": sheet.attrib.get("name", "Sheet"), "rows": rows})
+                ref = cell.attrib.get("r", "")
+                charge(20, ref, value or "")
+                cells.append({"ref": ref, "value": value or ""})
+            rows.append({"number": number, "cells": cells})
+        sheets.append({"name": name, "rows": rows})
     return {"kind": "spreadsheet", "sheets": sheets, "total_sheets": len(all_sheets)}
 
 
@@ -265,6 +285,8 @@ def response_preview(
                 if "xl/workbook.xml" in archive.namelist():
                     return _spreadsheet_preview(archive)
                 return _archive_preview(archive)
+        except PreviewTooLarge:
+            return {"kind": "unavailable", "reason": "too_large"}
         except (OSError, ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, RuntimeError):
             return {"kind": "unavailable", "reason": "invalid_archive"}
 

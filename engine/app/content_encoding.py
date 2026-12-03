@@ -8,6 +8,7 @@ protobuf from being mistaken for gzip data.
 
 from __future__ import annotations
 
+import gzip
 import io
 import zlib
 from collections.abc import Iterable
@@ -146,6 +147,17 @@ def _decode_one_prefix(
 
 
 def _decode_one_bounded(data: bytes, coding: str, limit: int) -> bytes:
+    if coding == "gzip":
+        # gzip permits concatenated members. A full-body editor must never
+        # mistake the end of the first member for the end of the message.
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                result = stream.read(limit + 1)
+        except (EOFError, OSError, zlib.error) as exc:
+            raise ValueError(f"cannot decode gzip body: {exc}") from exc
+        if len(result) > limit:
+            raise BodyDisplayTooLarge("decoded body exceeds the display limit")
+        return result
     result, cut = _decode_one_prefix(data, coding, limit, input_complete=True)
     if cut:
         raise BodyDisplayTooLarge("decoded body exceeds the display limit")

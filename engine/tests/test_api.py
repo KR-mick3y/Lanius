@@ -2266,3 +2266,72 @@ def test_export_without_flows_is_plain_json(client) -> None:
 
 def test_export_of_empty_project_has_empty_flow_list(client) -> None:
     assert client.get("/api/project/export").json()["flows"] == []
+
+
+@pytest.mark.parametrize("include_flows", [True, False])
+@pytest.mark.parametrize("bad_field", ["scope", "fuzzer_runs"])
+def test_invalid_project_keeps_current_capture_and_trust(client, include_flows, bad_field):
+    from app.tls_exceptions import TLS_INSECURE_SETTING
+
+    store = client.app.state.store
+    export = client.get(f"/api/project/export?include_flows={str(include_flows).lower()}").json()
+    seed(client, "existing")
+    client.put("/api/lockdown/project", json={"enabled": True}).raise_for_status()
+    export["settings"].update({TLS_INSECURE_SETTING: "1", PROJECT_SETTING: "0"})
+    if bad_field == "scope":
+        export["scope"] = [{"match_type": "regex", "host": "[", "path": ".*"}]
+    else:
+        export["fuzzer_runs"] = [{
+            "id": "bad", "mode": "sniper", "url": "https://example.test/",
+            "template": "", "speed": {"concurrency": 0}, "total": 0,
+            "status": "completed", "started_at": 1,
+        }]
+    response = client.post("/api/project/import", json=export)
+    assert response.status_code == 422, response.text
+    assert store.get("existing") and store.get_setting(PROJECT_SETTING) == "1"
+    assert store.get_setting(TLS_INSECURE_SETTING) is None
+    assert client.app.state.engine.running and not client.app.state.engine.master.options.ssl_insecure
+
+
+@pytest.mark.parametrize("with_history", [True, False])
+def test_full_json_import_replaces_capture_including_backup_pages(client, with_history):
+    if with_history:
+        seed(client, "incoming")
+    project = client.get("/api/project/export").json()
+    marker = b"prior-engagement-private-marker-"
+    seed(client, "prior", response_body=marker * 800)
+    client.app.state.store.append_websocket_message({
+        "id": "ws", "connection_id": "old", "host": "old.example", "path": "/ws",
+        "from_client": True, "is_text": False, "timestamp": 1,
+        "injected": False, "dropped": False, "paused": False,
+    }, marker * 800)
+    settings = client.get("/api/project/export?include_flows=false").json()
+    client.post("/api/project/import?settings_only=true", json=settings).raise_for_status()
+    assert client.get("/api/websockets/messages/ws/raw").content == marker * 800
+    client.post("/api/project/import", json=project).raise_for_status()
+    assert client.app.state.store.count() == int(with_history)
+    assert client.get("/api/flows/prior").status_code == 404
+    assert client.get("/api/websockets/messages/ws/raw").status_code == 404
+    backup = client.get("/api/project/backup")
+    backup.raise_for_status()
+    assert marker not in backup.content
+
+
+def test_spreadsheet_preview_charges_repeated_shared_strings(client, monkeypatch):
+    import io
+    import zipfile
+
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006/relationships"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml", f'<workbook xmlns="{main}" xmlns:r="{rel}"><sheets><sheet name="Data" r:id="s"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{package}"><Relationship Id="s" Target="sheet.xml"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", f'<sst xmlns="{main}"><si><t>{"a" * 1024}</t></si></sst>')
+        cells = '<c t="s"><v>0</v></c>' * 16
+        z.writestr("xl/sheet.xml", f'<worksheet xmlns="{main}"><sheetData><row>{cells}</row></sheetData></worksheet>')
+    seed(client, "sheet", path="/report.xlsx", response_body=buf.getvalue())
+    assert client.get("/api/flows/sheet/response-preview").json()["kind"] == "spreadsheet"
+    monkeypatch.setattr("app.preview.MAX_PREVIEW_BYTES", 8192)
+    assert client.get("/api/flows/sheet/response-preview").json() == {"kind": "unavailable", "reason": "too_large"}
