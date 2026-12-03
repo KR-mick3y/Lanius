@@ -119,7 +119,10 @@ class UpstreamTlsExceptionsAddon:
             return
         # The handshake still happens and the certificate is still recorded;
         # only a failed verification no longer aborts it.
-        data.ssl_conn.set_verify(SSL.VERIFY_NONE, None)
+        # SSL_set_verify with a null callback retains the previous callback.
+        # Replace it explicitly: pyOpenSSL may release the Keychain callback
+        # as soon as set_verify is called on this connection.
+        data.ssl_conn.set_verify(SSL.VERIFY_NONE, lambda *_: True)
         logger.info("upstream certificate verification skipped for %s by exception", host)
 
     def quic_start_server(self, data: quic.QuicTlsData) -> None:
