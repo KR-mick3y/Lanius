@@ -39,7 +39,7 @@ function Install-Lanius {
     function Write-Ok($Text) { Write-Host ' OK ' -ForegroundColor Green -NoNewline; Write-Host $Text }
     function Write-Warn($Text) { Write-Host ' !  ' -ForegroundColor Yellow -NoNewline; Write-Host $Text }
 
-    # The wordmark from install.sh, shaded like the sky in the app icon.
+    # Keep the half-block shrike and wordmark in sync with install.sh.
     function Write-Banner {
         $glyphs = @{
             '#' = [char]0x2588; '=' = [char]0x2550; '|' = [char]0x2551
@@ -54,23 +54,123 @@ function Install-Lanius {
             'L======JL=J  L=JL=J  L===JL=J L=====J L======J'
         )
         $shades = 'Cyan', 'Cyan', 'DarkCyan', 'DarkCyan', 'Blue', 'Blue'
-        Write-Host ''
+        $tagline = 'Local web security testing proxy - https://lanius.app'
         $width = 0
         if (-not [Console]::IsOutputRedirected) {
             try { $width = $Host.UI.RawUI.WindowSize.Width } catch { $width = 0 }
         }
-        if ($width -ge 60) {
-            for ($i = 0; $i -lt $rows.Count; $i++) {
-                $line = -join ($rows[$i].ToCharArray() | ForEach-Object {
-                    $key = [string]$_
-                    if ($glyphs.ContainsKey($key)) { $glyphs[$key] } else { $_ }
-                })
-                Write-Host "  $line" -ForegroundColor $shades[$i]
+
+        Write-Host ''
+        if ($width -lt 60) {
+            Write-Host '  Lanius - local web security testing proxy'
+            Write-Host ''
+            return
+        }
+
+        $wordmark = foreach ($row in $rows) {
+            -join ($row.ToCharArray() | ForEach-Object {
+                $key = [string]$_
+                if ($glyphs.ContainsKey($key)) { $glyphs[$key] } else { $_ }
+            })
+        }
+        $useColor = -not (Test-Path Env:NO_COLOR) -and $env:TERM -ne 'dumb'
+        $drawBird = $useColor -and $width -ge (2 + 22 + 3 + $tagline.Length)
+        $lineCount = $wordmark.Count + 2
+        $offset = 0
+        if ($drawBird) {
+            $useAnsi = $Host.UI.SupportsVirtualTerminal
+            $pixels = @(
+                '......................'
+                '.......nnnmnn.........'
+                '.....mnmmgggggg.......'
+                '...edccabbceeeeeg.....'
+                '..bbbbbaaaaadfeee.....'
+                '....ccddbaaaaceede....'
+                '......nooncaaaeede....'
+                '......noooomcddeege...'
+                '......noooongeeeeee...'
+                '......noonnmggeeeed...'
+                '......nmmggmgggfeeef..'
+                '.....nnmmggggggggee...'
+                '.....nnngggggefgggnm..'
+                '....hnmggeeeeefggggn..'
+                '....hngggfeeeeeggggn..'
+                '....dnggggeeeeegggnnf.'
+                '...fhoggggeeeeeeggnnd.'
+                '...dfonnmgggeegggnonc.'
+                '...ddooongmgfgggnoodc.'
+                '...fbmooooonmnnnoogad.'
+                '...ncacnooonoooooeab..'
+                '...ndaaaccccnnmdbaad..'
+                '...ngbabbbabaaaaaaaf..'
+                '...nndabbbccabbaabck..'
+                '...nombabbbbbabaacd...'
+                '...nondbaabcbbbabcf...'
+                '...nooncenoeababcdf...'
+                '...nooondnnddcbclmc...'
+                '....oooomcdmolbdmd....'
+                '....nooooccdcccld.....'
+                '.....oooiccdcddd......'
+                '.....noodcdhdcac......'
+                '.....egmegnjccc.......'
+                '.....bbbcdncd.........'
+                '.....bbbaclc..........'
+                '....cbbbaed...........'
+                '....bbbbak............'
+                '....bbbab.............'
+                '...cbbbaf.............'
+                '...bbbaco.............'
+            )
+            $rgb = @{
+                a = '8;4;11'; b = '32;18;29'; c = '62;44;50'
+                d = '93;80;90'; e = '102;105;135'; f = '116;113;134'
+                g = '122;124;150'; h = '128;127;128'; i = '129;129;127'
+                j = '129;129;129'; k = '129;129;137'; l = '130;131;143'
+                m = '136;136;146'; n = '157;158;182'; o = '210;214;233'
             }
-            Write-Host '  Local web security testing proxy - https://lanius.app' -ForegroundColor DarkGray
-        } else {
-            Write-Host '  Lanius' -NoNewline
-            Write-Host ' - local web security testing proxy' -ForegroundColor DarkGray
+            $upper = [char]0x2580
+            $lower = [char]0x2584
+            $esc = [char]27
+            $lineCount = $pixels.Count / 2
+            $offset = [Math]::Floor(($lineCount - $wordmark.Count - 2) / 2)
+        }
+
+        for ($i = 0; $i -lt $lineCount; $i++) {
+            $line = '  '
+            if ($drawBird) {
+                $top = $pixels[2 * $i]
+                $bottom = $pixels[2 * $i + 1]
+                for ($x = 0; $x -lt $top.Length; $x++) {
+                    $a = [string]$top[$x]
+                    $b = [string]$bottom[$x]
+                    if ($a -eq '.' -and $b -eq '.') {
+                        $line += ' '
+                    } elseif (-not $useAnsi) {
+                        # Classic consoles still show the silhouette without ANSI.
+                        if ($a -eq '.') { $line += $lower }
+                        elseif ($b -eq '.') { $line += $upper }
+                        else { $line += [char]0x2588 }
+                    } elseif ($a -eq '.') {
+                        $line += "${esc}[38;2;$($rgb[$b])m${lower}${esc}[0m"
+                    } elseif ($b -eq '.') {
+                        $line += "${esc}[38;2;$($rgb[$a])m${upper}${esc}[0m"
+                    } else {
+                        $line += "${esc}[38;2;$($rgb[$a]);48;2;$($rgb[$b])m${upper}${esc}[0m"
+                    }
+                }
+                $line += '   '
+            }
+            Write-Host $line -NoNewline
+            $index = $i - $offset
+            if ($index -ge 0 -and $index -lt $wordmark.Count) {
+                if ($useColor) { Write-Host $wordmark[$index] -ForegroundColor $shades[$index] }
+                else { Write-Host $wordmark[$index] }
+            } elseif ($index -eq $wordmark.Count + 1) {
+                if ($useColor) { Write-Host $tagline -ForegroundColor DarkGray }
+                else { Write-Host $tagline }
+            } else {
+                Write-Host ''
+            }
         }
         Write-Host ''
     }
