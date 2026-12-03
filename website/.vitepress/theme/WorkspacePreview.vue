@@ -1,37 +1,57 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { workspaceScreens as slides } from './workspaceScreens.js'
 const props = defineProps({ korean: Boolean })
-const slides = [
-  ['03-proxy-history.png', '/proxy', 'Proxy history', '프록시 기록'],
-  ['04-target-site-map.png', '/target', 'Target site map', '대상 사이트 맵'],
-  ['06-replay-redacted.png', '/replay', 'Request replay', '요청 재전송'],
-  ['07-fuzzer-run.png', '/fuzzer', 'Fuzzer results', '퍼징 결과'],
-]
 const current = ref(0)
 const playing = ref(false)
 const hovered = ref(false)
+const reduceMotion = ref(false)
 const slide = computed(() => slides[current.value])
-const label = computed(() => slide.value[props.korean ? 3 : 2])
+const label = computed(() => slide.value[props.korean ? 'ko' : 'en'])
 const viewer = ref(null)
+let timer
+let motionPreference
+let requested = 0
+
 function enlarge() {
   playing.value = false
+  requested = current.value
   viewer.value.showModal()
 }
-let timer
-function move(step) {
-  current.value = (current.value + step + slides.length) % slides.length
+async function move(step) {
+  const next = (requested + step + slides.length) % slides.length
+  requested = next
+  // Keep the visible frame in place until the new screenshot can be painted.
+  const image = new Image()
+  image.src = slides[next].image
+  try {
+    await image.decode()
+  } catch {
+    return
+  }
+  if (requested === next) current.value = next
 }
 function manual(step) {
   playing.value = false
   move(step)
 }
+function updateMotionPreference({ matches }) {
+  reduceMotion.value = matches
+  if (matches) playing.value = false
+}
 onMounted(() => {
-  playing.value = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+  updateMotionPreference(motionPreference)
+  playing.value = !reduceMotion.value
+  motionPreference.addEventListener('change', updateMotionPreference)
   timer = window.setInterval(() => {
     if (playing.value && !hovered.value && !document.hidden) move(1)
   }, 6000)
 })
-onUnmounted(() => window.clearInterval(timer))
+onUnmounted(() => {
+  motionPreference?.removeEventListener('change', updateMotionPreference)
+  window.clearInterval(timer)
+})
 </script>
 
 <template>
@@ -46,7 +66,9 @@ onUnmounted(() => window.clearInterval(timer))
     </figcaption>
     <button class="preview-image" type="button" aria-haspopup="dialog"
       :aria-label="korean ? label + ' 화면 확대' : 'Enlarge ' + label" @click="enlarge">
-      <img :src="'/showcase/' + slide[0]" :alt="label">
+      <Transition name="preview-fade" :css="!reduceMotion">
+        <img :key="current" :src="slide.image" alt="">
+      </Transition>
     </button>
     <dialog ref="viewer" class="screenshot-viewer" aria-labelledby="screenshot-title" @click.self="viewer.close()">
       <div class="viewer-content">
@@ -54,8 +76,8 @@ onUnmounted(() => window.clearInterval(timer))
           <strong id="screenshot-title">{{ label }}</strong>
           <button type="button" autofocus @click="viewer.close()">{{ korean ? '닫기' : 'Close' }} ×</button>
         </header>
-        <img :src="'/showcase/' + slide[0]" :alt="label">
-        <footer><a :href="slide[1]">{{ korean ? '더 알아보기' : 'Learn more' }} →</a></footer>
+        <img :src="slide.image" :alt="label">
+        <footer><a :href="slide.href">{{ korean ? '더 알아보기' : 'Learn more' }} →</a></footer>
       </div>
     </dialog>
   </figure>
@@ -65,8 +87,23 @@ onUnmounted(() => window.clearInterval(timer))
 figcaption, .preview-controls { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 button { min-width: 32px; min-height: 32px; border-radius: 4px; color: var(--vp-c-text-1); }
 button:hover { background: var(--vp-c-default-soft); }
-img { aspect-ratio: 16 / 10; object-fit: contain; background: #101010; }
-.preview-image { display: block; width: 100%; cursor: zoom-in; }
+img { object-fit: contain; background: #101010; }
+.preview-image {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #101010;
+  cursor: zoom-in;
+}
+.preview-image img {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
 .preview-image:focus-visible { outline-offset: -4px; }
 .screenshot-viewer {
   position: fixed;
@@ -96,5 +133,31 @@ img { aspect-ratio: 16 / 10; object-fit: contain; background: #101010; }
   background: var(--vp-button-brand-bg);
   color: var(--vp-button-brand-text);
   text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .preview-fade-enter-active,
+  .preview-fade-leave-active { transition: opacity 280ms ease-in-out; }
+  .preview-fade-enter-active { z-index: 1; }
+  .preview-fade-enter-from,
+  .preview-fade-leave-to { opacity: 0; }
+
+  @supports (transition-behavior: allow-discrete) and (overlay: auto) {
+    .screenshot-viewer {
+      opacity: 0;
+      transition: opacity 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete;
+    }
+    .screenshot-viewer[open] { opacity: 1; }
+    .screenshot-viewer::backdrop {
+      opacity: 0;
+      transition: opacity 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete;
+    }
+    .screenshot-viewer[open]::backdrop { opacity: 1; }
+
+    @starting-style {
+      .screenshot-viewer[open],
+      .screenshot-viewer[open]::backdrop { opacity: 0; }
+    }
+  }
 }
 </style>

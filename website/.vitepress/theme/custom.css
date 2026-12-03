@@ -459,12 +459,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .comparison-cta > a {
-    transition: none;
-  }
-}
-
 .landing-intro {
   display: grid;
   grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
@@ -536,3 +530,40 @@
 .vp-doc .landing-copy h1 { font-size: clamp(42px, 4.8vw, 72px); line-height: 1.03; letter-spacing: -0.055em; }
 .vp-doc .landing-copy .landing-description { line-height: 1.65; }
 .vp-doc .landing-actions a:hover { text-decoration: underline; }
+
+@keyframes landing-fade-up {
+  from { opacity: 0.55; translate: 0 14px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-copy,
+  .landing-preview {
+    animation: landing-fade-up 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .landing-preview {
+    animation-delay: 100ms;
+  }
+
+  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 70%) {
+    .landing-links > a:not(:focus-within),
+    .home-showcase__heading:not(:focus-within),
+    .home-comparison__heading,
+    .comparison-cta:not(:focus-within) {
+      animation: landing-fade-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comparison-cta > a {
+    transition: none;
+  }
+
+  .comparison-cta > a:hover {
+    transform: none;
+  }
+}

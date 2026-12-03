@@ -36,24 +36,7 @@ sidebar: false
     <p>브라우저에서 보낸 요청을 사이트 맵에서 찾고, 같은 프로젝트에서 Replay나 Fuzzer로 보내 테스트할 수 있습니다.</p>
     <a class="showcase-link" href="/showcase">전체 제품 둘러보기 →</a>
   </div>
-  <div class="showcase-grid showcase-grid--featured">
-    <a class="showcase-card" href="/proxy">
-      <span class="showcase-card__media"><img loading="lazy" src="/showcase/03-proxy-history.png" alt="요청과 응답의 세부 내용이 표시된 HTTP 기록"></span>
-      <span class="showcase-card__body"><strong>요청과 응답 살펴보기</strong><span>브라우저 트래픽을 실시간으로 캡처하고 요청과 응답을 나란히 확인하세요.</span></span>
-    </a>
-    <a class="showcase-card" href="/target">
-      <span class="showcase-card__media"><img loading="lazy" src="/showcase/04-target-site-map.png" alt="캡처한 호스트와 경로의 사이트 맵"></span>
-      <span class="showcase-card__body"><strong>공격 표면 파악하기</strong><span>호스트와 경로를 트리로 펼쳐 HTTP 메서드, 상태 코드, 테스트 범위를 확인하세요.</span></span>
-    </a>
-    <a class="showcase-card" href="/replay">
-      <span class="showcase-card__media"><img loading="lazy" src="/showcase/06-replay-redacted.png" alt="Replay 요청 편집기와 응답 검사 화면"></span>
-      <span class="showcase-card__body"><strong>요청을 수정하고 재전송하기</strong><span>캡처한 요청을 편집하고 응답 차이와 인코딩된 값을 확인하세요.</span></span>
-    </a>
-    <a class="showcase-card" href="/fuzzer">
-      <span class="showcase-card__media"><img loading="lazy" src="/showcase/07-fuzzer-run.png" alt="Fuzzer 페이로드 설정 및 실시간 결과표"></span>
-      <span class="showcase-card__body"><strong>여러 입력값으로 테스트하기</strong><span>지정한 위치에 페이로드를 바꿔 넣고 다른 결과를 내는 응답을 찾아보세요.</span></span>
-    </a>
-  </div>
+  <WorkspaceTour korean />
 </section>
 
 <section id="comparison" class="home-comparison" aria-labelledby="comparison-title">
