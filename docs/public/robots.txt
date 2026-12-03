@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://lanius.mir.sh/sitemap.xml
+Sitemap: https://lanius.app/sitemap.xml

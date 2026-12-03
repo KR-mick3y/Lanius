@@ -12,7 +12,7 @@
 
 Powered by mitmproxy. Persistent projects, native MCP, and Lockdown Mode.
 
-[Download](#download) · [Showcase](#showcase) · [Why Lanius](#why-lanius) · [Getting started](#getting-started) · [Docs](https://lanius.mir.sh/features)
+[Download](#download) · [Showcase](#showcase) · [Why Lanius](#why-lanius) · [Getting started](#getting-started) · [Docs](https://lanius.app/features)
 
 </div>
 
@@ -30,7 +30,7 @@ fuzzing, encoding and decoding, diffs, plugins, and native MCP tools.
 
 From first capture to focused testing, Lanius keeps the whole workflow in one
 desktop workspace. Click any screenshot to open the matching guide, or visit
-the [full showcase](https://lanius.mir.sh/showcase) for the guided tour.
+the [full showcase](https://lanius.app/showcase) for the guided tour.
 
 <table>
   <tr>
@@ -172,7 +172,7 @@ SmartScreen warning.
 
 To use your own browser or capture other apps, see
 [Settings](docs/settings.md). The in-app **Docs** tab and
-[lanius.mir.sh](https://lanius.mir.sh/features) cover every feature in detail,
+[lanius.app](https://lanius.app/features) cover every feature in detail,
 including [Plugins](docs/plugins-sdk.md), [AI agents](docs/ai-agents.md) and
 [Lockdown Mode](docs/lockdown-mode.md).
 
