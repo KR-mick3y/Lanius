@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 
+import { ExternalLink } from './components/ExternalLink';
 import { useT, type TranslationKey } from './i18n';
 import { runStartupDoctor, type StartupDoctorCheck, type StartupDoctorReport } from './projects';
 import { CheckRow } from './tabs/DoctorPanel';
@@ -25,6 +26,34 @@ const HINTS: Record<string, TranslationKey> = {
   'api_port.error': 'startupDoctor.hint.apiPort',
   'proxy_start.error': 'startupDoctor.hint.proxyStart',
 };
+
+function MissingEngine() {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const guideId = useId();
+
+  return <>
+    <CheckRow
+      title={t('doctor.engine')}
+      state="bad"
+      detail={t('startupDoctor.engineMissing')}
+      action={<button type="button" aria-expanded={expanded} aria-controls={guideId}
+        onClick={() => setExpanded(!expanded)}>{t('startupDoctor.recovery')}</button>}
+    />
+    <div id={guideId} className="startup-doctor-recovery" hidden={!expanded}>
+      <ol>
+        <li>{t('startupDoctor.reinstall')} <ExternalLink href="https://github.com/mirusu400/Lanius/releases">
+          {t('startupDoctor.installers')}
+        </ExternalLink></li>
+        <li>{t('startupDoctor.verifyInstall')}</li>
+      </ol>
+      <details>
+        <summary>{t('startupDoctor.customSetup')}</summary>
+        <p>{t('startupDoctor.customSetupHelp')}</p>
+      </details>
+    </div>
+  </>;
+}
 
 /** Engine and proxy checks that need no open project. Everything stays local. */
 export function StartupDoctor() {
@@ -73,11 +102,11 @@ export function StartupDoctor() {
       {!result ? (busy && <p className="muted">{t('startupDoctor.running')}</p>) : (
         <>
           <div className="doctor-checks">
-            {result.error && <CheckRow
+            {result.error && (result.engine === null ? <MissingEngine /> : <CheckRow
               title={t('doctor.engine')}
               state="bad"
               detail={t('startupDoctor.engineFailed', { message: result.error })}
-            />}
+            />)}
             {result.report?.checks.map((check) => <CheckRow
               key={check.id}
               title={title(check)}

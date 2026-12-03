@@ -66,6 +66,32 @@ it('reports an engine that could not run its checks, with its output', async () 
     t('startupDoctor.engineFailed', { message: 'engine exited with exit status: 1 before reporting' }),
   )).toBeTruthy();
   expect(screen.getByText('ImportError: mitmproxy_rs')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t('startupDoctor.recovery') })).toBeNull();
+});
+
+it('offers local recovery instructions when the engine is missing and clears them after a successful retry', async () => {
+  const doctor = vi.fn(async (): Promise<StartupDoctorReport> => healthy)
+    .mockResolvedValueOnce({
+      engine: null, report: null, error: 'engine executable was not found', output: null, last_log: null,
+    });
+  const invoke = shell(doctor);
+  const user = userEvent.setup();
+  render(<StartupDoctor />);
+
+  expect(await screen.findByText(t('startupDoctor.engineMissing'))).toBeTruthy();
+  const recovery = screen.getByRole('button', { name: t('startupDoctor.recovery'), expanded: false });
+  await user.click(recovery);
+  expect(recovery.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByText(t('startupDoctor.verifyInstall'))).toBeTruthy();
+  expect(screen.getByRole('link', { name: t('startupDoctor.installers') }).getAttribute('href'))
+    .toBe('https://github.com/mirusu400/Lanius/releases');
+  await user.click(screen.getByText(t('startupDoctor.customSetup')));
+  expect(screen.getByText(t('startupDoctor.customSetupHelp'))).toBeTruthy();
+  expect(invoke.mock.calls.map(([command]) => command)).toEqual(['run_doctor']);
+
+  await user.click(screen.getByRole('button', { name: t('doctor.runAgain') }));
+  expect(await screen.findByText(t('startupDoctor.check.runtime'))).toBeTruthy();
+  expect(screen.queryByText(t('startupDoctor.recovery'))).toBeNull();
 });
 
 it('runs from the project picker without opening a project', async () => {

@@ -51,6 +51,9 @@
 .project-picker .startup-doctor { margin-top: 16px; }
 .startup-doctor details { margin-top: 10px; }
 .startup-doctor summary { cursor: pointer; }
+.startup-doctor-recovery { padding: 10px 16px; background: var(--bg-alt); }
+.startup-doctor-recovery ol { margin: 0; padding-inline-start: 1.5em; }
+.startup-doctor-recovery li + li { margin-top: 6px; }
 .startup-doctor .startup-doctor-meta { margin: 10px 0 0; overflow-wrap: anywhere; }
 .startup-doctor-log {
   max-height: 260px;
