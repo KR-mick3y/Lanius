@@ -572,6 +572,16 @@ jobs:
             mv dist/latest.json latest.json
           fi
 
+      # install.sh and install.ps1 check their download against this list.
+      # The names are fixed, so it replaces the previous nightly's list.
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+
       # One rolling tag rather than one per day. Builds now happen per
       # commit, so dated tags would pile up several a day, and
       # /releases/latest/download/<file> only works if there is a single

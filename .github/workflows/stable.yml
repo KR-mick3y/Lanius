@@ -542,6 +542,15 @@ jobs:
           print(json.dumps(manifest, indent=2))
           PY
 
+      # install.sh and install.ps1 check their download against this list.
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}

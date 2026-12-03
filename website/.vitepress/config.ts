@@ -59,7 +59,7 @@ export default defineConfig({
     ['link', { rel: 'icon', href: '/app_icon.png' }],
     ['meta', { property: 'og:title', content: 'Lanius' }],
     ['meta', { property: 'og:description', content: 'The local-first web security workspace built on mitmproxy for humans and AI agents.' }],
-    ['meta', { property: 'og:image', content: 'https://lanius.mir.sh/lanius_social_preview.png' }],
+    ['meta', { property: 'og:image', content: 'https://lanius.app/lanius_social_preview.png' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
   // The wiki is the existing docs/ directory; this website is presentation only.
@@ -76,7 +76,7 @@ export default defineConfig({
   },
   cleanUrls: true,
   sitemap: {
-    hostname: 'https://lanius.mir.sh',
+    hostname: 'https://lanius.app',
   },
   vite: {
     // docs/ lives outside the website root, so bare imports from markdown

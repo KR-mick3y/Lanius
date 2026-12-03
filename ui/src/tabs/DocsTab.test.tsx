@@ -49,11 +49,11 @@ describe('DocsTab', () => {
   it('links each wiki page and linked quick guide to its website page', async () => {
     render(<DocsTab />);
     const viewOnWeb = () => screen.getByRole('link', { name: t('docs.viewOnWeb') }).getAttribute('href');
-    expect(viewOnWeb()).toBe('https://lanius.mir.sh/features');
+    expect(viewOnWeb()).toBe('https://lanius.app/features');
     await userEvent.click(screen.getByRole('button', { name: 'Release 0.7.0' }));
-    expect(viewOnWeb()).toBe('https://lanius.mir.sh/releases/v0-7-0');
+    expect(viewOnWeb()).toBe('https://lanius.app/releases/v0-7-0');
     await openPage('Cookie import', '쿠키 가져오기');
-    expect(viewOnWeb()).toBe('https://lanius.mir.sh/cookie-import');
+    expect(viewOnWeb()).toBe('https://lanius.app/cookie-import');
     await openPage('Firefox CA certificate', 'Firefox CA 인증서');
     expect(screen.queryByRole('link', { name: t('docs.viewOnWeb') })).toBeNull();
   });
