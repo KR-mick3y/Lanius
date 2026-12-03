@@ -117,7 +117,7 @@ REINDEX_MIGRATION = (
 REINDEX_RANGE_SQL = (
     "INSERT OR REPLACE INTO flow_search(rowid, text) "
     f"SELECT rowid, lanius_flow_search_text({_FIELDS}) FROM flows "
-    "WHERE rowid > ? AND rowid <= ?"
+    "WHERE rowid BETWEEN ? AND ?"
 )
 
 MIGRATION: tuple[str, ...] = (

@@ -110,11 +110,19 @@ impl StartupProgress {
         let count = |key: &str| value.get(key).and_then(|value| value.as_u64());
         let number = |key: &str| count(key).and_then(|value| u32::try_from(value).ok());
         if let Some(state) = self.0.lock().expect("startup lock").as_mut() {
+            let version = number("version");
+            let completed = count("completed");
+            let total = count("total");
+            // A heartbeat for the same migration omits both row counts.
+            let same_migration =
+                stage == "migrating" && state.stage == stage && state.version == version;
+            if !same_migration || completed.is_some() || total.is_some() {
+                state.completed = completed;
+                state.total = total;
+            }
             state.stage = stage.to_string();
-            state.version = number("version");
+            state.version = version;
             state.target = number("target");
-            state.completed = count("completed");
-            state.total = count("total");
             state.changed = Instant::now();
         }
     }
@@ -1730,6 +1738,26 @@ mod tests {
         );
         progress.finish();
         assert!(progress.report().is_none());
+    }
+
+    #[test]
+    fn migration_heartbeat_keeps_counts_until_the_version_or_stage_changes() {
+        let progress = StartupProgress::default();
+        progress.begin("launching");
+        let batch = r#"LANIUS_STARTUP {"stage":"migrating","version":19,"target":20,"completed":64,"total":75}"#;
+        let counts = || {
+            let report = progress.report().expect("started");
+            (report.completed, report.total)
+        };
+
+        progress.apply_line(batch);
+        progress.apply_line(r#"LANIUS_STARTUP {"stage":"migrating","version":19,"target":20}"#);
+        assert_eq!(counts(), (Some(64), Some(75)));
+        progress.apply_line(r#"LANIUS_STARTUP {"stage":"migrating","version":20,"target":20}"#);
+        assert_eq!(counts(), (None, None));
+        progress.apply_line(batch);
+        progress.apply_line(r#"LANIUS_STARTUP {"stage":"engine"}"#);
+        assert_eq!(counts(), (None, None));
     }
 
     #[test]

@@ -566,8 +566,8 @@ def test_url_search_reindex_resumes_after_a_committed_batch(tmp_path, monkeypatc
     monkeypatch.setattr(schema, "_SEARCH_REINDEX_BATCH_SIZE", 2)
     reindex_chunk = schema._reindex_search_chunk
 
-    def stop_after_first_batch(db, after_rowid, through_rowid):
-        reindex_chunk(db, after_rowid, through_rowid)
+    def stop_after_first_batch(db, first_rowid, through_rowid):
+        reindex_chunk(db, first_rowid, through_rowid)
         raise RuntimeError("simulated process stop")
 
     monkeypatch.setattr(schema, "_reindex_search_chunk", stop_after_first_batch)
@@ -584,16 +584,18 @@ def test_url_search_reindex_resumes_after_a_committed_batch(tmp_path, monkeypatc
     assert conn.execute(
         "SELECT text FROM flow_search WHERE rowid = 3"
     ).fetchone() == ("legacy text",)
+    conn.close()
 
     resumed_ranges = []
 
-    def record_resumed_batch(db, after_rowid, through_rowid):
-        resumed_ranges.append((after_rowid, through_rowid))
-        reindex_chunk(db, after_rowid, through_rowid)
+    def record_resumed_batch(db, first_rowid, through_rowid):
+        resumed_ranges.append((first_rowid, through_rowid))
+        reindex_chunk(db, first_rowid, through_rowid)
 
     monkeypatch.setattr(schema, "_reindex_search_chunk", record_resumed_batch)
+    conn = sqlite3.connect(path)
     assert schema.migrate(conn) == SCHEMA_VERSION
-    assert resumed_ranges[0][0] == 2
+    assert resumed_ranges == [(3, 4), (5, 5)]
     assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert conn.execute(
         "SELECT name FROM sqlite_master WHERE name = 'lanius_search_reindex_v19'"

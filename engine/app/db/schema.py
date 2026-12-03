@@ -363,14 +363,14 @@ def _atomic_migration(conn: sqlite3.Connection, version: int) -> None:
 
 
 def _reindex_search_chunk(
-    conn: sqlite3.Connection, after_rowid: int, through_rowid: int
+    conn: sqlite3.Connection, first_rowid: int, through_rowid: int
 ) -> None:
     """Commit one resumable range of the schema-19 search rebuild."""
     conn.execute("SAVEPOINT lanius_search_reindex")
     try:
-        conn.execute(REINDEX_RANGE_SQL, (after_rowid, through_rowid))
+        conn.execute(REINDEX_RANGE_SQL, (first_rowid, through_rowid))
         conn.execute(
-            f"UPDATE {_SEARCH_REINDEX_STATE} SET last_rowid = ? WHERE singleton = 1",
+            f"INSERT OR REPLACE INTO {_SEARCH_REINDEX_STATE}(singleton, last_rowid) VALUES (1, ?)",
             (through_rowid,),
         )
         conn.execute("RELEASE SAVEPOINT lanius_search_reindex")
@@ -389,31 +389,34 @@ def _resumable_search_reindex(conn: sqlite3.Connection) -> None:
     conn.execute(
         f"""CREATE TABLE IF NOT EXISTS {_SEARCH_REINDEX_STATE} (
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-            last_rowid INTEGER NOT NULL CHECK (last_rowid >= 0)
+            last_rowid INTEGER NOT NULL
         )"""
-    )
-    conn.execute(
-        f"INSERT OR IGNORE INTO {_SEARCH_REINDEX_STATE}(singleton, last_rowid) VALUES (1, 0)"
     )
     conn.commit()
 
-    last_rowid = int(conn.execute(
+    checkpoint = conn.execute(
         f"SELECT last_rowid FROM {_SEARCH_REINDEX_STATE} WHERE singleton = 1"
-    ).fetchone()[0])
+    ).fetchone()
+    last_rowid = int(checkpoint[0]) if checkpoint is not None else None
     completed = int(conn.execute(
         "SELECT count(*) FROM flows WHERE rowid <= ?", (last_rowid,)
     ).fetchone()[0])
     total = int(conn.execute("SELECT count(*) FROM flows").fetchone()[0])
 
     while True:
-        rowids = conn.execute(
-            "SELECT rowid FROM flows WHERE rowid > ? ORDER BY rowid LIMIT ?",
-            (last_rowid, _SEARCH_REINDEX_BATCH_SIZE),
-        ).fetchall()
+        if last_rowid is None:
+            rowids = conn.execute(
+                "SELECT rowid FROM flows ORDER BY rowid LIMIT ?", (_SEARCH_REINDEX_BATCH_SIZE,)
+            ).fetchall()
+        else:
+            rowids = conn.execute(
+                "SELECT rowid FROM flows WHERE rowid > ? ORDER BY rowid LIMIT ?",
+                (last_rowid, _SEARCH_REINDEX_BATCH_SIZE),
+            ).fetchall()
         if not rowids:
             break
         through_rowid = int(rowids[-1][0])
-        _reindex_search_chunk(conn, last_rowid, through_rowid)
+        _reindex_search_chunk(conn, int(rowids[0][0]), through_rowid)
         last_rowid = through_rowid
         completed += len(rowids)
         startup_progress.report(

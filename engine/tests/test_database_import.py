@@ -95,6 +95,34 @@ def test_older_backup_is_upgraded_on_a_copy(tmp_path, version):
         prepared.cleanup()
 
 
+def test_v18_import_reindexes_signed_rowids_across_batches(tmp_path, monkeypatch):
+    from app.db import schema
+
+    path = tmp_path / "signed-rowids.sqlite"
+    rowids = [-(2**63), -1, 0, 2**63 - 1]
+    source = FlowStore(path)
+    with source._conn:
+        source._conn.executemany(
+            "INSERT INTO flows(rowid, id, scheme, host, path) VALUES (?, ?, 'https', 'old.test', '/path')",
+            [(rowid, str(rowid)) for rowid in rowids],
+        )
+        source._conn.execute("UPDATE flow_search SET text = 'old.test' || char(10) || '/path'")
+        source._conn.execute("ALTER TABLE websocket_messages DROP COLUMN protocol")
+        source._conn.execute("PRAGMA user_version=18")
+    source.close()
+
+    monkeypatch.setattr(schema, "_SEARCH_REINDEX_BATCH_SIZE", 1)
+    prepared = prepare_database(path)
+    try:
+        with closing(sqlite3.connect(prepared.path)) as conn:
+            hits = conn.execute(
+                "SELECT rowid FROM flow_search WHERE text GLOB '*https://old.test/path*' ORDER BY rowid"
+            )
+            assert [rowid for (rowid,) in hits] == rowids
+    finally:
+        prepared.cleanup()
+
+
 @pytest.mark.parametrize("version", [0, SCHEMA_VERSION + 1])
 def test_rejects_unrelated_or_future_databases(tmp_path, version):
     path = tmp_path / "other.sqlite"
