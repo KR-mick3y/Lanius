@@ -139,3 +139,37 @@ export function protocolPreview(protocol: string, text: string | null, bytes: Ui
   } catch { /* Keep the raw view available for incomplete messages. */ }
   return null;
 }
+
+// Engine charset names (INSPECTOR_CHARSETS) as WHATWG labels, for TextDecoder.
+const DECODER_LABELS: Record<string, string> = {
+  'utf-8': 'utf-8',
+  cp949: 'euc-kr',
+  cp932: 'shift_jis',
+  euc_jp: 'euc-jp',
+  gb18030: 'gb18030',
+  cp950: 'big5',
+  'cp1251': 'windows-1251',
+  'koi8-r': 'koi8-r',
+  cp1252: 'windows-1252',
+};
+
+/** Bytes as text in a chosen charset. Invalid sequences become U+FFFD. */
+export function decodePayload(bytes: Uint8Array, charset: string) {
+  try {
+    return new TextDecoder(DECODER_LABELS[charset] ?? charset).decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
+}
+
+/** UTF-8 when the bytes are valid UTF-8, otherwise the legacy charset of the OS language. */
+export function guessCharset(bytes: Uint8Array, locale: string) {
+  if (payloadText(bytes) !== null) return 'utf-8';
+  const lang = locale.toLowerCase();
+  if (lang.startsWith('ko')) return 'cp949';
+  if (lang.startsWith('ja')) return 'cp932';
+  if (/^zh-(tw|hk|mo|hant)/.test(lang)) return 'cp950';
+  if (lang.startsWith('zh')) return 'gb18030';
+  if (/^(ru|uk|be|bg|sr|mk)\b/.test(lang)) return 'cp1251';
+  return 'cp1252';
+}

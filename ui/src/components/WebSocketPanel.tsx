@@ -16,9 +16,12 @@ import type {
   WebSocketMessage,
 } from '../api/types';
 import { errorMessage, renderMessage, useT, type Message } from '../i18n';
+import { InspectorPanel } from './InspectorPanel';
+import { replaceSelection } from './inspectorModel';
 import { ResizableFillCell, ResizableFillHeader, ResizableHeader, ResizableTable, useResizableColumns } from './ResizableColumns';
 import { Split } from './Split';
 import { WebSocketPayloadView } from './WebSocketPayloadView';
+import { useInspectorOpen, useInspectorSelection, type InspectorSelection } from './useInspector';
 import { payloadBytes } from './websocketPayload';
 
 // SQLite lower() folds ASCII. Use the same literal matching for incoming messages.
@@ -71,6 +74,10 @@ export function WebSocketPanel() {
   if (draft && draft.id !== selectedId) setDraft(null);
   const content = draft?.content ?? selected?.content ?? '';
   const toClient = draft?.toClient ?? !selected?.from_client;
+  const [inspectorOpen, toggleInspector] = useInspectorOpen();
+  const inspectorHost = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const [selection, setSelection] = useInspectorSelection(inspectorHost, selectedId, editorRef);
 
   useEffect(() => {
     const initial = ++requestId.current;
@@ -208,6 +215,23 @@ export function WebSocketPanel() {
     }
   };
 
+  // The Inspector reads charset hints from a request. Without the query, so
+  // a selection's offset in the payload is never mistaken for a form value.
+  const inspectorRequest = selected
+    ? `GET ${selected.path.split('?')[0] || '/'} HTTP/1.1\r\nHost: ${selected.host}\r\n\r\n`
+    : '';
+
+  const applyInspected = (picked: InspectorSelection, value: string): boolean => {
+    if (!selected || picked.start === undefined || picked.end === undefined) return false;
+    const replaced = replaceSelection(content, { text: picked.text, start: picked.start, end: picked.end }, value);
+    if (!replaced) return false;
+    setDraft({ ...draft, id: selected.id, content: replaced.text });
+    const next = { text: value.replace(/\r\n/g, '\n'), start: picked.start, end: replaced.end };
+    setSelection(next);
+    requestAnimationFrame(() => editorRef.current?.setSelectionRange(next.start, next.end));
+    return true;
+  };
+
   const forward = async () => {
     if (!selected) return;
     try {
@@ -257,6 +281,16 @@ export function WebSocketPanel() {
         <label><input type="checkbox" checked={rules.server_messages} onChange={(event) => void patchRules({ server_messages: event.target.checked })} />{t('websocket.serverMessages')}</label>
         <span className="spacer" />
         <span className="muted">{t('websocket.active', { count: connections.filter((item) => item.active).length })}</span>
+        <button
+          type="button"
+          className={inspectorOpen ? 'inspector-toggle active' : 'inspector-toggle'}
+          aria-pressed={inspectorOpen}
+          aria-label={t('inspector.toggleLabel')}
+          title={t('inspector.toggleLabel')}
+          onClick={toggleInspector}
+        >
+          {t('inspector.toggle')}
+        </button>
         <button type="button" onClick={() => void clearWebSocketMessages()}>{t('common.clear')}</button>
       </div>
       {error && <div className="banner error">{renderMessage(error, t)}</div>}
@@ -303,26 +337,37 @@ export function WebSocketPanel() {
             <button type="button" disabled={!hasMore || pageLoading} onClick={older}>{t('proxy.olderHistory')}</button>
           </div>
         </div>}
-        second={<div className="websocket-editor">
-          {selected ? (
-            <>
-              <div className="websocket-editor-head">
-                <select aria-label={t('websocket.direction')} value={toClient ? 'client' : 'server'} onChange={(event) =>
-                  setDraft({ ...draft, id: selected.id, toClient: event.target.value === 'client' })}>
-                  <option value="server">{t('detail.toServer')}</option>
-                  <option value="client">{t('detail.toClient')}</option>
-                </select>
-                <span className="muted">{selected.protocol ?? (selected.is_text ? t('websocket.text') : t('websocket.binary'))}</span>
-                <span className="spacer" />
-                {selected.paused && <button type="button" onClick={() => void forward()}>{t('intercept.forward')}</button>}
-                {selected.paused && <button type="button" className="danger" onClick={() => void drop()}>{t('intercept.drop')}</button>}
-                <button type="button" disabled={!active} onClick={() => void repeat()}>{t('websocket.repeat')}</button>
-              </div>
-              <WebSocketPayloadView key={selected.id} message={selected} content={content}
-                onChange={value => setDraft({ ...draft, id: selected.id, content: value })} />
-            </>
-          ) : <p className="muted">{t('websocket.select')}</p>}
-        </div>}
+        second={<Split
+          direction="horizontal"
+          storageKey="lanius.split.websocket.inspector"
+          initial={0.65}
+          secondHidden={!inspectorOpen}
+          first={<div className="websocket-editor" ref={inspectorHost}>
+            {selected ? (
+              <>
+                <div className="websocket-editor-head">
+                  <select aria-label={t('websocket.direction')} value={toClient ? 'client' : 'server'} onChange={(event) =>
+                    setDraft({ ...draft, id: selected.id, toClient: event.target.value === 'client' })}>
+                    <option value="server">{t('detail.toServer')}</option>
+                    <option value="client">{t('detail.toClient')}</option>
+                  </select>
+                  <span className="muted">{selected.protocol ?? (selected.is_text ? t('websocket.text') : t('websocket.binary'))}</span>
+                  <span className="spacer" />
+                  {selected.paused && <button type="button" onClick={() => void forward()}>{t('intercept.forward')}</button>}
+                  {selected.paused && <button type="button" className="danger" onClick={() => void drop()}>{t('intercept.drop')}</button>}
+                  <button type="button" disabled={!active} onClick={() => void repeat()}>{t('websocket.repeat')}</button>
+                </div>
+                <WebSocketPayloadView key={selected.id} message={selected} content={content}
+                  editorRef={editorRef} onChange={value => setDraft({ ...draft, id: selected.id, content: value })} />
+              </>
+            ) : <p className="muted">{t('websocket.select')}</p>}
+          </div>}
+          second={<InspectorPanel
+            selection={selection}
+            request={inspectorRequest}
+            onApply={selection?.start !== undefined ? applyInspected : undefined}
+          />}
+        />}
       />
     </div>
   );

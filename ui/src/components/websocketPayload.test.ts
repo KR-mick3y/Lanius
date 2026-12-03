@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { indentJson, payloadBytes, protocolPreview } from './websocketPayload';
+import { decodePayload, guessCharset, indentJson, payloadBytes, protocolPreview } from './websocketPayload';
 
 it('preserves JSON keys, escapes and exact numeric tokens when indenting', () => {
   expect(indentJson('{"n":9007199254740993,"n":[1e+05,"a, b",{}]}'))
@@ -28,4 +28,12 @@ it('reads MQTT packet boundaries and publish topic from binary data', () => {
   expect(protocolPreview('mqtt', null, bytes.subarray(0, 3), false)).toBeNull();
   expect(payloadBytes('/wA=', 'base64')).toEqual(Uint8Array.of(255, 0));
   expect(payloadBytes('*', 'base64')).toBeNull();
+});
+
+it('decodes binary payloads in a chosen charset and guesses from the OS language', () => {
+  const euckr = Uint8Array.of(0xc8, 0xab, 0xb1, 0xe6, 0xb5, 0xbf);
+  expect(decodePayload(euckr, 'cp949')).toBe('홍길동');
+  expect(guessCharset(euckr, 'ko-KR')).toBe('cp949');
+  expect(guessCharset(euckr, 'en-US')).toBe('cp1252');
+  expect(guessCharset(new TextEncoder().encode('홍길동'), 'ja-JP')).toBe('utf-8');
 });

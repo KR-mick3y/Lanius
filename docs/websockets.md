@@ -9,6 +9,17 @@ Hexdump (offset, bytes and ASCII), and indented JSON for objects and arrays.
 Switching views preserves the editable payload. Hex views page through 4096
 bytes at a time.
 
+Binary messages can also be read as Text in a chosen charset (UTF-8, EUC-KR /
+CP949, Shift_JIS, EUC-JP, GB18030, Big5, Windows-1251, KOI8-R or
+Windows-1252). Auto uses UTF-8 when the bytes are valid UTF-8, and otherwise
+the legacy charset of the OS language. A charset picked by hand is remembered
+per host, shared with the Inspector.
+
+The **Inspector** button opens the same Inspector used in HTTP history and
+Replay beside the payload. Select part of the payload to see it decoded. A
+selection in the editable payload can be changed in the Inspector and applied
+back, encoded the way it came, before forwarding or sending it again.
+
 The Protocol column shows the subprotocol selected by the server, or a protocol
 identified from the connection path and application messages. New captures
 retain this information after restart. The viewer recognizes Engine.IO,
