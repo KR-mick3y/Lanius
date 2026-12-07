@@ -70,13 +70,26 @@ onUnmounted(() => {
         <img :key="current" :src="slide.image" alt="">
       </Transition>
     </button>
-    <dialog ref="viewer" class="screenshot-viewer" aria-labelledby="screenshot-title" @click.self="viewer.close()">
+    <dialog ref="viewer" class="screenshot-viewer" aria-labelledby="screenshot-title"
+      @click.self="viewer.close()" @keydown.left.exact.prevent="manual(-1)" @keydown.right.exact.prevent="manual(1)">
       <div class="viewer-content">
         <header>
-          <strong id="screenshot-title">{{ label }}</strong>
+          <strong id="screenshot-title" aria-live="polite" aria-atomic="true">{{ label }} · {{ current + 1 }}/{{ slides.length }}</strong>
           <button type="button" autofocus @click="viewer.close()">{{ korean ? '닫기' : 'Close' }} ×</button>
         </header>
-        <img :src="slide.image" :alt="label">
+        <div class="viewer-image">
+          <Transition name="preview-fade" :css="!reduceMotion">
+            <img :key="current" :src="slide.image" :alt="label">
+          </Transition>
+          <button type="button" class="viewer-nav viewer-prev"
+            :aria-label="korean ? '이전 화면' : 'Previous screen'" @click="manual(-1)">
+            <span aria-hidden="true">‹</span>
+          </button>
+          <button type="button" class="viewer-nav viewer-next"
+            :aria-label="korean ? '다음 화면' : 'Next screen'" @click="manual(1)">
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
         <footer><a :href="slide.href">{{ korean ? '더 알아보기' : 'Learn more' }} →</a></footer>
       </div>
     </dialog>
@@ -88,16 +101,16 @@ figcaption, .preview-controls { display: flex; align-items: center; justify-cont
 button { min-width: 32px; min-height: 32px; border-radius: 4px; color: var(--vp-c-text-1); }
 button:hover { background: var(--vp-c-default-soft); }
 img { object-fit: contain; background: #101010; }
-.preview-image {
+.preview-image, .viewer-image {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: 100%;
   aspect-ratio: 16 / 10;
   overflow: hidden;
   background: #101010;
-  cursor: zoom-in;
 }
-.preview-image img {
+.preview-image { cursor: zoom-in; }
+.preview-image img, .viewer-image img {
   grid-area: 1 / 1;
   width: 100%;
   height: 100%;
@@ -125,7 +138,34 @@ img { object-fit: contain; background: #101010; }
   justify-content: space-between;
   padding: 10px 16px;
 }
-.viewer-content img { width: 100%; height: auto; max-height: 72dvh; aspect-ratio: auto; }
+.viewer-image { position: relative; max-height: 72dvh; }
+.viewer-nav {
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+  width: 50%;
+  padding-inline: clamp(8px, 2vw, 24px);
+  cursor: pointer;
+  user-select: none;
+}
+.viewer-prev { inset-inline-start: 0; justify-content: flex-start; }
+.viewer-next { inset-inline-end: 0; justify-content: flex-end; }
+.viewer-nav span {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 76%);
+  color: #fff;
+  font: 28px/1 var(--vp-font-family-base);
+}
+.viewer-nav:hover { background: none; }
+.viewer-nav:hover span { background: #181818; border-color: #fff; }
+.viewer-nav:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 .viewer-content footer { justify-content: flex-end; }
 .viewer-content footer a {
   padding: 8px 16px;
