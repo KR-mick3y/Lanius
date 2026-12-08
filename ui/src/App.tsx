@@ -1,6 +1,6 @@
 import { useGlobalInterceptShortcuts } from './interceptShortcuts';
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent } from "react";
-import { captureWindowToClipboard, getInterceptState, getLockdown, getRun, getScannerState, isDesktop, putWorkspace } from "./api/client";
+import { captureWindowToClipboard, getInterceptState, getLockdown, getScannerState, isDesktop, putWorkspace } from "./api/client";
 import { LOCKDOWN_BLOCKED, LOCKDOWN_CHANGED } from "./lockdownEvents";
 import { connectStream } from "./api/stream";
 import { ProjectPicker } from "./ProjectPicker";
@@ -14,7 +14,6 @@ import {
   type Tab,
 } from "./tabOrder";
 
-import { DashboardTab } from "./tabs/DashboardTab";
 import { ProxyTab } from "./tabs/ProxyTab";
 import { ReplayTabView } from "./tabs/ReplayTab";
 import { TargetTab } from "./tabs/TargetTab";
@@ -41,7 +40,7 @@ import {
   getDecoderTabs,
   resetDecoderTabs,
 } from "./tabs/decoderStore";
-import { getFuzzerWorkspace, openFuzzerRun, resetTarget } from "./tabs/fuzzerStore";
+import { getFuzzerWorkspace, resetTarget } from "./tabs/fuzzerStore";
 import { BusyProvider } from "./components/busy";
 import { Spinner, useDelayedBusy } from "./components/Spinner";
 import { useToast } from "./components/Toast";
@@ -157,7 +156,7 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
       if (next === current.tab) return current;
       return { tab: next, visited: new Set([...current.visited, next]) };
     },
-    { tab: 'Dashboard' as Tab, visited: new Set<Tab>(['Dashboard', 'Proxy']) },
+    { tab: 'Proxy' as Tab, visited: new Set<Tab>(['Proxy']) },
   );
   const tab = pluginWorkspace.active ?? builtinTab;
   const selectPlugin = pluginWorkspace.select;
@@ -173,12 +172,10 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
     window.addEventListener(OPEN_DOCS_PAGE, openDocs);
     return () => window.removeEventListener(OPEN_DOCS_PAGE, openDocs);
   }, [setTab]);
-  const [historyMethodRequest, setHistoryMethodRequest] = useState<{ method: string } | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
   const onProjectImported = useCallback(() => {
     // Hidden Activity tabs have no stream subscription during the import.
     clearSelection();
-    setHistoryMethodRequest(null);
     setHistoryRevision((revision) => revision + 1);
   }, []);
   const [tabOrder, setTabOrder] = useState<Tab[]>(loadTabOrder);
@@ -247,11 +244,11 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
       .then((state) => {
         const available = state.passive_checks.length > 0 || state.active_checks.length > 0;
         setScannerAvailable(available);
-        if (!available) setBuiltinTab((current) => current === 'Issues' ? 'Dashboard' : current);
+        if (!available) setBuiltinTab((current) => current === 'Issues' ? 'Proxy' : current);
       })
       .catch(() => {
         setScannerAvailable(false);
-        setBuiltinTab((current) => current === 'Issues' ? 'Dashboard' : current);
+        setBuiltinTab((current) => current === 'Issues' ? 'Proxy' : current);
       });
   }, []);
 
@@ -362,9 +359,7 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
     [scannerAvailable, tabOrder],
   );
   const tabNotification = heldIds.size > 0 || updateAvailable || transferIndicators.size > 0;
-  const tabLabel = (name: Tab) => name === 'Dashboard'
-    ? t('dash.title')
-    : name === 'Issues'
+  const tabLabel = (name: Tab) => name === 'Issues'
       ? t('issues.title')
       : name === 'Docs'
         ? t('docs.title')
@@ -501,8 +496,8 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
       <header className="titlebar">
         <button
           type="button"
-          className={tab === "Dashboard" ? "brand active" : "brand"}
-          onClick={() => setTab("Dashboard")}
+          className={tab === "Proxy" ? "brand active" : "brand"}
+          onClick={() => setTab("Proxy")}
           aria-label={t("dash.home")}
         >
           <span className="brand-mark" aria-hidden="true" />
@@ -587,24 +582,7 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
       <main className="content">
         <BusyProvider onChange={onBusyChange}>
           <Activity mode={tab === "Proxy" ? "visible" : "hidden"}>
-            <ProxyTab key={historyRevision} methodFilterRequest={historyMethodRequest} />
-          </Activity>
-          <Activity mode={tab === "Dashboard" ? "visible" : "hidden"}>
-            <DashboardTab
-              onOpenTab={(next) => setTab(next as Tab)}
-              onOpenFuzzerRun={(id) => {
-                setTab('Fuzzer');
-                void getRun(id).then(openFuzzerRun).catch(() => undefined);
-              }}
-              onOpenSettings={(group) => {
-                setSettingsGroup(group);
-                setTab('Settings');
-              }}
-              onOpenMethod={(method) => {
-                setHistoryMethodRequest({ method });
-                setTab('Proxy');
-              }}
-            />
+            <ProxyTab key={historyRevision} />
           </Activity>
           {visited.has('Target') && <Activity mode={tab === 'Target' ? 'visible' : 'hidden'}><TargetTab /></Activity>}
           {visited.has('Issues') && <Activity mode={tab === 'Issues' ? 'visible' : 'hidden'}><IssuesTab /></Activity>}

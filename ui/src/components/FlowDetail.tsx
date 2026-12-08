@@ -51,6 +51,7 @@ import {
 import type { PluginMessageViewContribution } from '../api/types';
 
 interface Props {
+  initialView?: BuiltInView;
   flow: FlowSummary | null;
   searchQuery?: string;
   onSentToReplay?: () => void;
@@ -477,7 +478,7 @@ function Half({
   );
 }
 
-export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitStorageKey = 'lanius.split.detail', initialSplit = 0.5, inspector = false }: Props) {
+export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitStorageKey = 'lanius.split.detail', initialSplit = 0.5, inspector = false, initialView = 'parsed' }: Props) {
   const t = useT();
   const addRequestScopeRule = useAddRequestScopeRule();
   const [detail, setDetail] = useState<FlowDetail | null>(null);
@@ -486,8 +487,8 @@ export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitSt
   const layoutStorageKey = `${splitStorageKey}.layout`;
   const [exchangeDirection, setExchangeDirection] = useState<'horizontal' | 'vertical'>(() =>
     window.localStorage.getItem(layoutStorageKey) === 'horizontal' ? 'horizontal' : 'vertical');
-  const [requestView, setRequestView] = useState<View>('parsed');
-  const [responseView, setResponseView] = useState<View>('parsed');
+  const [requestView, setRequestView] = useState<View>(initialView);
+  const [responseView, setResponseView] = useState<View>(initialView);
   // Laid out by default: a captured JSON body is one long line, which is
   // not readable.
   const [requestBodyView, setRequestBodyView] = useState<BodyView>('pretty');
@@ -869,7 +870,7 @@ export function FlowDetailView({ flow, searchQuery = '', onSentToReplay, splitSt
             shrinks. Without this the reveal toggle is pushed off the
             edge of the pane and cannot be reached at all. */}
         <span className="detail-url-text" title={formatUrl(flow)}>
-          <strong><MarkedText text={flow.method || ''} query={searchQuery} /></strong> <MarkedText text={formatUrl(flow)} query={searchQuery} />
+          <MarkedText text={formatUrl(flow)} query={searchQuery} />
         </span>
         <button type="button" className="code-display-toggle" aria-label={t('detail.exchangeSideBySide')}
           aria-pressed={exchangeDirection === 'horizontal'}

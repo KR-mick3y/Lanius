@@ -165,13 +165,14 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
   // over tells you nothing.
   const [concurrency, setConcurrency] = useState(draft.concurrency);
   const [delay, setDelay] = useState(draft.delay);
+  const [autoContentLength, setAutoContentLength] = useState(draft.autoContentLength ?? true);
   const [error, setError] = useState<Message | null>(null);
 
   const runIdRef = useRef<string | null>(draft.runId);
   const refreshVersionRef = useRef(0);
   useEffect(() => {
-    patchFuzzerDraft(draft.id, { url, template, mode, httpMode, payloadText, concurrency, delay });
-  }, [draft.id, url, template, mode, httpMode, payloadText, concurrency, delay]);
+    patchFuzzerDraft(draft.id, { url, template, mode, httpMode, payloadText, concurrency, delay, autoContentLength });
+  }, [draft.id, url, template, mode, httpMode, payloadText, concurrency, delay, autoContentLength]);
 
   const positions = countPositions(template);
   const sets = useMemo(
@@ -274,6 +275,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
 
   const editorMenu = useEditorMenu(
     [
+      { label: t('request.autoLength') + (autoContentLength ? ' ✓' : ''), onSelect: () => setAutoContentLength((value) => !value) },
       ...(['GET', 'POST'] as const).map((method) => ({
         label: t('editor.changeMethod', { method }),
         disabled: changeRequestMethod(template, method) === (template),
@@ -284,7 +286,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
         needsSelection: true,
         onSelect: (_selection, editor) =>
           setTemplate(
-            addMarker(template, editor.selectionStart, editor.selectionEnd),
+            addMarker(editor.value, editor.selectionStart, editor.selectionEnd),
           ),
       },
       {
@@ -359,13 +361,15 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
       ? { start: editor.selectionStart, end: editor.selectionEnd }
       : selectionRef.current;
     if (end <= start) return;
-    setTemplate(addMarker(template, start, end));
+    setTemplate(addMarker(editor.value, start, end));
     selectionRef.current = { start: 0, end: 0 };
   };
 
   const launch = async () => {
     setError(null);
     const config: RunConfig = {
+      auto_content_length: autoContentLength,
+      use_host_header: true,
       url,
       template,
       mode: mode,
@@ -423,12 +427,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
   return (
     <div className="fuzzer-tab">
       <div className="fuzzer-controls">
-        <UndoableInput
-          className="target"
-          aria-label={t('fuzzer.targetUrl')}
-          value={url}
-          onValueChange={setUrl}
-        />
+        <label><input type="checkbox" checked={url.startsWith('https:')} onChange={(event) => setUrl(event.target.checked ? 'https://example.com' : 'http://example.com')} /> HTTPS</label>
         <select
           aria-label={t('fuzzer.mode')}
           value={mode}

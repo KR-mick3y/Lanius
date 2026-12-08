@@ -24,6 +24,7 @@ from mitmproxy.tools.dump import DumpMaster
 from mitmproxy_rs.local import LocalRedirector
 import psutil
 
+from .addons.reveal_hidden import RevealHiddenAddon
 from .addons.capture import CaptureAddon
 from .addons.intercept import InterceptAddon
 from .addons.match_replace import MatchReplaceAddon
@@ -321,6 +322,7 @@ class ProxyEngine:
         self._pin_closing: set[asyncio.Task[None]] = set()
         self.capture = CaptureAddon(store, broker, self.scope)
         self.match_replace = MatchReplaceAddon(store, broker)
+        self.reveal_hidden = RevealHiddenAddon(store)
         self.intercept = InterceptAddon(
             broker,
             store=store,
@@ -689,6 +691,7 @@ class ProxyEngine:
         master.addons.chain.remove(self.egress_pin_guard)
         master.addons.chain.insert(1, self.egress_pin_guard)
         master.addons.add(self.match_replace)
+        master.addons.add(self.reveal_hidden)
         master.addons.add(self.intercept)
         master.addons.add(self.scope_egress)
         master.addons.add(self.websockets)

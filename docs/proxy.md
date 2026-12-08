@@ -132,3 +132,7 @@ Cmd+T on macOS (Ctrl+T on Windows/Linux) toggles HTTP Intercept. Cmd+F on macOS
 (Ctrl+F on Windows/Linux) forwards one selected held packet (or the
 first queued packet), preserving its edited draft. These defaults can be changed in Settings. The shortcuts also work from other
 workspace tabs; they do not forward the entire queue.
+
+HTTP History opens the complete raw request and response messages, including the
+method/path/status lines inside the packet panes. The workspace starts in Proxy;
+the Dashboard tab has been removed.

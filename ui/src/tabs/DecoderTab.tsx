@@ -1,3 +1,4 @@
+import { Split } from '../components/Split';
 import { HashIdentifier } from '../components/HashIdentifier';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -49,7 +50,7 @@ export function DecoderTab() {
   );
   const [result, setResult] = useState<DecodeResult | null>(null);
   const [codecs, setCodecs] = useState<string[]>([]);
-  const [hashes, setHashes] = useState<string[]>([]);
+
 
   const active = useMemo(
     () => tabs.find((tab) => tab.id === activeId) ?? tabs[0],
@@ -64,20 +65,22 @@ export function DecoderTab() {
   useEffect(() => {
     listCodecs()
       .then((data) => {
-        setCodecs(data.codecs);
-        setHashes(data.hashes);
+        setCodecs(data.codecs ?? []);
+
       })
       .catch(() => undefined);
   }, []);
 
-  const { input, steps } = active;
+  const { input } = active;
+  const operation = active.operation ?? 'transform';
+  const steps = useMemo(() => active.steps.filter((step) => !/^(?:md\d|sha\d*|sha3.*|shake.*|blake.*|crc.*|adler.*)$/i.test(step.codec)), [active.steps]);
   const matches = result?.id === active.id && result.input === input && result.steps === steps;
   const outputs = matches ? result.outputs : [];
   const error = matches ? result.error : null;
 
   useEffect(() => {
     let current = true;
-    if (steps.length === 0) return;
+    if (steps.length === 0 || operation === 'hash') return;
     const request = { id: active.id, input, steps };
     void decodeChain(input, steps).then((data) => {
       if (current) setResult({ ...request, outputs: data.steps, error: null });
@@ -85,9 +88,9 @@ export function DecoderTab() {
       if (current) setResult({ ...request, outputs: [], error: (err as Error).message });
     });
     return () => { current = false; };
-  }, [active.id, input, steps]);
+  }, [active.id, input, steps, operation]);
 
-  const all = [...codecs, ...hashes];
+  const all = codecs;
   const finalValue = outputs.length > 0 ? outputs[outputs.length - 1].value : input;
   const binary = looksBinary(finalValue);
   const view = active.view;
@@ -134,7 +137,10 @@ export function DecoderTab() {
       </div>
 
       <div className="decoder-controls">
-        <button
+        <select aria-label={t('decoder.operation')} value={operation} onChange={(event) => patchActive({ operation: event.target.value as 'transform' | 'hash', ...(event.target.value === 'transform' && !steps.length ? { steps: [{ codec: 'base64', direction: 'decode' as const }] } : {}) })}>
+          <option value="transform">{t('decoder.transform')}</option><option value="hash">{t('decoder.identifyHash')}</option>
+        </select>
+        {operation === 'transform' && <button
           onClick={() =>
             patchActive({
               steps: [...steps, { codec: all[0] ?? 'base64', direction: 'decode' }],
@@ -142,7 +148,7 @@ export function DecoderTab() {
           }
         >
           {t('decoder.addStep')}
-        </button>
+        </button>}
         <button onClick={() => patchActive({ steps: [] })}>{t('common.reset')}</button>
         <UndoableInput
           className="decoder-name"
@@ -153,24 +159,11 @@ export function DecoderTab() {
           onValueChange={(value) => patchActive({ title: value, renamed: true })}
         />
         <span className="muted">{t('decoder.chainSteps', { count: steps.length })}</span>
-      </div>
-      <HashIdentifier key={active.id} input={input} />
-      {error && <div className="banner error">{error}</div>}
 
-      <div className="decoder-body">
-        <label className="field">
-          <span className="muted">{t('decoder.input')}</span>
-          <UndoableTextarea
-            aria-label={t('decoder.inputLabel')}
-            className="mono"
-            spellCheck={false}
-            value={input}
-            historyKey={`${active.id}:input`}
-            onValueChange={(value) => patchActive({ input: value })}
-          />
-        </label>
-
-        {steps.map((step, index) => (
+        {operation === 'transform' && !steps.length && <select aria-label={t('decoder.codec', { index: 1 })} value="" onChange={(event) => patchActive({ steps: [{ codec: event.target.value, direction: 'decode' }] })}>
+          <option value="" disabled>{t('decoder.chooseCodec')}</option>{all.map((codec) => <option key={codec}>{codec}</option>)}
+        </select>}
+        {operation === 'transform' && steps.map((step, index) => (
           <div className="chain-step" key={index}>
             <div className="chain-controls">
               <select
@@ -215,11 +208,27 @@ export function DecoderTab() {
                 ×
               </button>
             </div>
-            <pre className="mono chain-output">{outputs[index]?.value ?? ''}</pre>
+
           </div>
         ))}
 
-        <div className="decoder-result">
+      </div>
+      {error && <div className="banner error">{error}</div>}
+
+      <Split direction="horizontal" storageKey="lanius.decoder.columns" className="decoder-columns"
+        first={
+        <label className="field">
+          <span className="muted">{t('decoder.input')}</span>
+          <UndoableTextarea
+            aria-label={t('decoder.inputLabel')}
+            className="mono"
+            spellCheck={false}
+            value={input}
+            historyKey={`${active.id}:input`}
+            onValueChange={(value) => patchActive({ input: value })}
+          />
+        </label>}
+        second={operation === 'hash' ? <HashIdentifier key={active.id} input={input} /> : <div className="decoder-result">
           <div className="decoder-result-head">
             <span className="muted">{t('decoder.result')}</span>
             <div className="view-toggle">
@@ -246,8 +255,8 @@ export function DecoderTab() {
           <pre className="mono decoder-raw">
             {view === 'hex' ? toHexDump(finalValue) : finalValue}
           </pre>
-        </div>
-      </div>
+        </div>}
+      />
     </div>
   );
 }

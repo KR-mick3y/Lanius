@@ -29,6 +29,7 @@ export interface ReplayResponse {
 }
 
 export interface ReplaySnapshot {
+  autoContentLength?: boolean;
   httpMode?: HttpMode | null;
   url: string;
   text: string;
@@ -43,6 +44,7 @@ export interface ReplayHistoryEntry extends ReplaySnapshot {
 export interface ReplayGroup { id: string; name: string; color: string; collapsed: boolean }
 
 export interface ReplayTab {
+  autoContentLength?: boolean;
   sequence?: number;
   sequenceHighWater?: number;
   group?: ReplayGroup | null;
@@ -68,7 +70,7 @@ export interface ReplayTab {
 export const REPLAY_HISTORY_LIMIT = 50;
 
 export function replaySnapshot(tab: ReplayTab): ReplaySnapshot {
-  return { url: tab.url, text: tab.text, httpMode: tab.httpMode ?? null, response: tab.response, error: tab.error };
+  return { autoContentLength: tab.autoContentLength ?? true, url: tab.url, text: tab.text, httpMode: tab.httpMode ?? null, response: tab.response, error: tab.error };
 }
 
 export function canStepReplayHistory(tab: ReplayTab, step: -1 | 1): boolean {
@@ -79,6 +81,7 @@ export function canStepReplayHistory(tab: ReplayTab, step: -1 | 1): boolean {
 }
 
 export interface SendPayload {
+  auto_content_length?: boolean;
   http_mode?: HttpMode | null;
   http_version: string;
   url: string;
@@ -189,7 +192,7 @@ export function tabFromFlow(
     // here would go on the wire, and a request whose bytes differ from
     // the ones captured is a different request. Anything checking a
     // signature, a length or a hash would see a different body.
-    text: rawRequest(flow, detail),
+    text: rawRequest(flow, detail, true),
     response: null,
     sending: false,
     error: null,
@@ -218,10 +221,15 @@ export function emptyTab(): ReplayTab {
 export function toSendPayload(url: string, text: string, httpMode?: HttpMode | null): SendPayload {
   const { method, target, headers, body, httpVersion } = parseReplayRequest(text);
 
-  const base = url.replace(/\/+$/, '');
-  const absolute = /^https?:\/\//i.test(target)
-    ? target
-    : `${base}${target.startsWith('/') ? '' : '/'}${target}`;
+  const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
+  if (hosts.length !== 1 || !hosts[0][1] || /[\s/?#@]/.test(hosts[0][1])) throw new ParseError('parse.invalidHost');
+  let absolute: string;
+  try {
+    const scheme = new URL(url).protocol === 'https:' ? 'https:' : 'http:';
+    const origin = new URL(`${scheme}//${hosts[0][1]}`);
+    const path = /^https?:\/\//i.test(target) ? new URL(target).pathname + new URL(target).search : target;
+    absolute = origin.origin + (path.startsWith('/') ? '' : '/') + path;
+  } catch { throw new ParseError('parse.invalidHost'); }
 
   return { url: absolute, method, headers, body, http_version: httpVersion, http_mode: httpMode ?? null };
 }

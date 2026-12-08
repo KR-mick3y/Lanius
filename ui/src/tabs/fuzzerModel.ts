@@ -1,3 +1,4 @@
+import { editableRequestHeaders } from '../components/rawHttp';
 /** Pure helpers for the Fuzzer tab. */
 
 import type { RunResult, RunMode, RunSummary, FlowDetail, FlowSummary } from '../api/types';
@@ -180,7 +181,7 @@ export function templateFromFlow(
     isDefaultPort ? '' : `:${flow.port}`
   }`;
   const target = `${flow.path ?? '/'}${flow.query ? `?${flow.query}` : ''}`;
-  const headers = detail?.request_headers ?? [['Host', flow.host ?? '']];
+  const headers = editableRequestHeaders(flow, detail);
   const headerText = headers.map(([k, v]) => `${k}: ${v}`).join('\n');
   const body = detail?.request_body ?? '';
   return {

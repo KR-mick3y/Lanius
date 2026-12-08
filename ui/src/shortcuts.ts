@@ -46,7 +46,6 @@ function defaultFor(
 }
 
 const navigation = [
-  ['dashboard', 'shortcuts.openDashboard', 'Digit0'],
   ['proxy', 'shortcuts.openProxy', 'Digit1'],
   ['target', 'shortcuts.openTarget', 'Digit2'],
   ['replay', 'shortcuts.openReplay', 'Digit3'],

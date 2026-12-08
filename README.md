@@ -48,9 +48,8 @@ the [full showcase](https://lanius.app/showcase) for the guided tour.
       Keep captures, scope, settings, and saved tabs together—or start a disposable session.
     </td>
     <td width="50%">
-      <a href="docs/dashboard.md"><img src="docs/public/showcase/02-dashboard-doctor.png" alt="Lanius dashboard showing proxy and browser readiness checks"></a><br>
-      <strong>Built-in Doctor</strong><br>
-      Check the engine, listener, proxied browser, HTTPS certificate, and capture status at a glance.
+      <a href="docs/settings.md"><strong>Proxy settings</strong></a><br>
+      Configure listeners, browser behavior, body decoding, and optional hidden-element inspection. The workspace starts directly in Proxy.
     </td>
   </tr>
   <tr>

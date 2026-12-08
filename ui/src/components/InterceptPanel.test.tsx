@@ -35,11 +35,11 @@ let calls: { url: string; init?: RequestInit }[] = [];
 
 /** The raw-HTTP editor (the host-filter input is also a textbox). */
 const editorEl = () =>
-  document.querySelector('textarea.intercept-editor') as HTMLTextAreaElement;
+  screen.getByRole('textbox', { name: t('intercept.editor') }) as HTMLTextAreaElement;
 
 beforeEach(() => {
   calls = [];
-  window.localStorage.removeItem('lanius.intercept.queueWidth');
+  window.localStorage.removeItem('lanius.intercept.queueHeight');
   resetTabs();
   resetTarget();
   vi.stubGlobal(
@@ -532,7 +532,7 @@ describe('InterceptPanel', () => {
     );
   });
 
-  it('shows a resizable queue for a single held request and remembers its width', async () => {
+  it('shows a resizable queue for a single held request and remembers its height', async () => {
     const view = render(
       <InterceptPanel
         rules={rules}
@@ -543,12 +543,12 @@ describe('InterceptPanel', () => {
     );
     expect(within(screen.getByLabelText(t('intercept.queueLabel'))).getAllByRole('button')).toHaveLength(1);
     const divider = screen.getByRole('separator', { name: t('intercept.resizeQueue') });
-    expect(divider.getAttribute('aria-valuenow')).toBe('300');
-    fireEvent.keyDown(divider, { key: 'ArrowRight' });
-    await waitFor(() => expect(window.localStorage.getItem('lanius.intercept.queueWidth')).toBe('316'));
+    expect(divider.getAttribute('aria-valuenow')).toBe('22');
+    fireEvent.keyDown(divider, { key: 'ArrowDown' });
+    await waitFor(() => expect(window.localStorage.getItem('lanius.intercept.queueHeight')).toBe('0.24'));
     view.unmount();
     render(<InterceptPanel rules={rules} paused={[pausedFlow]} onToggle={() => {}} onResolved={() => {}} />);
-    expect(screen.getByRole('separator', { name: t('intercept.resizeQueue') }).getAttribute('aria-valuenow')).toBe('316');
+    expect(screen.getByRole('separator', { name: t('intercept.resizeQueue') }).getAttribute('aria-valuenow')).toBe('24');
   });
 
   it('filters the queue like History without releasing hidden requests', async () => {
@@ -652,4 +652,20 @@ it('uses the configured toggle and forward bindings for one held packet', async 
   expect(onToggle).toHaveBeenCalledWith({ enabled: false });
   fireShortcut('intercept.forward');
   await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/forward'))).toHaveLength(1));
+});
+
+it('keeps response search across packets while pairing each response with its request', () => {
+  const response: PausedFlow = { ...pausedFlow, phase: 'response', status_code: 200, reason: 'OK', response_headers: [], response_body: 'asdf first' };
+  const props = { rules, onToggle: () => {}, onResolved: () => {} };
+  const view = render(<InterceptPanel {...props} paused={[response]} />);
+  const search = screen.getByRole('searchbox', { name: t('intercept.packetSearch', { pane: t('intercept.editor') }) });
+  fireEvent.change(search, { target: { value: 'asdf' } });
+  expect(screen.getByRole('textbox', { name: t('detail.request') })).toHaveProperty('value', expect.stringContaining('/original'));
+  view.rerender(<InterceptPanel {...props} paused={[]} />);
+  view.rerender(<InterceptPanel {...props} paused={[{ ...response, id: 'next', path: '/next', response_body: 'asdf second' }]} />);
+  expect(screen.getByRole('searchbox', { name: t('intercept.packetSearch', { pane: t('intercept.editor') }) })).toHaveProperty('value', 'asdf');
+  expect(screen.getByRole('textbox', { name: t('detail.request') })).toHaveProperty('value', expect.stringContaining('/next'));
+  expect(document.querySelector('.intercept-pair mark')?.textContent).toBe('asdf');
+  fireEvent.click(screen.getAllByRole('button', { name: t('detail.findClose') }).at(-1)!);
+  expect(screen.getByRole('searchbox', { name: t('intercept.packetSearch', { pane: t('intercept.editor') }) })).toHaveProperty('value', '');
 });

@@ -84,13 +84,13 @@ const editor = () => {
 };
 
 describe('ReplayTab', () => {
-  it('opens the request on the editable Raw view', async () => {
+  it('opens the request on the editable Pretty view', async () => {
     sendToReplay(flow);
     render(<ReplayTabView />);
     const input = await screen.findByRole('textbox', { name: t('replay.request') });
     expect((input as HTMLTextAreaElement).value).toContain('GET /hello');
     const raw = document.querySelector('.request-editor [role="tab"][aria-selected="true"]');
-    expect(raw?.textContent).toBe(t('detail.view.raw'));
+    expect(raw?.textContent).toBe(t('detail.view.parsed'));
   });
 
   it('shows the storage omission notice with response headers in raw and preview views', async () => {
@@ -152,7 +152,8 @@ describe('ReplayTab', () => {
     render(<ReplayTabView />);
     sendToReplay(flow);
     await waitFor(() => expect(editor().value).toContain('GET /hello'));
-    expect(screen.getByDisplayValue('http://echo.test')).toBeTruthy();
+    expect(editor().value).toContain('Host: echo.test');
+    expect(screen.queryByDisplayValue('http://echo.test')).toBeNull();
   });
 
   it('sends the edited request and shows the response', async () => {
@@ -176,6 +177,7 @@ describe('ReplayTab', () => {
       body: 'a=1',
       http_version: 'HTTP/1.1',
       http_mode: null,
+      auto_content_length: true,
     });
     expect(screen.getByText(/201 · 4 B · 9 ms/)).toBeTruthy();
   });
@@ -846,4 +848,15 @@ it('changes GET to POST through the request context menu', async () => {
   fireEvent.click(screen.getByText(t('editor.changeMethod', { method: 'POST' })));
   expect(editor().value).toContain('POST /hello HTTP/1.1');
   expect(editor().value.endsWith('data=123')).toBe(true);
+});
+
+it('sends the per-tab Content-Length override from the context menu', async () => {
+  sendToReplay(flow);
+  render(<ReplayTabView />);
+  await waitFor(() => expect(editor()).toBeTruthy());
+  fireEvent.contextMenu(editor());
+  fireEvent.click(screen.getByRole('menuitem', { name: t('request.autoLength') + ' ✓' }));
+  fireEvent.click(screen.getByRole('button', { name: t('replay.send') }));
+  await waitFor(() => expect(sent[0]).toMatchObject({ auto_content_length: false }));
+  expect(getTabs()[0].autoContentLength).toBe(false);
 });

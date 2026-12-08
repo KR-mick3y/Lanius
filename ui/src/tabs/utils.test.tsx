@@ -91,7 +91,7 @@ describe('DecoderTab', () => {
 
     await waitFor(() =>
       // The value also appears in the result pane, so look at the step.
-      expect(document.querySelector('.chain-output')?.textContent).toMatch(
+      expect(document.querySelector('.decoder-raw')?.textContent).toMatch(
         /base64:decode\(aGk=\)/,
       ),
     );
@@ -110,7 +110,7 @@ describe('DecoderTab', () => {
 
     await waitFor(() =>
       expect(
-        document.querySelectorAll('.chain-output')[1]?.textContent,
+        document.querySelector('.decoder-raw')?.textContent,
       ).toMatch(/url:decode\(base64:decode\(x\)\)/),
     );
   });
@@ -122,7 +122,7 @@ describe('DecoderTab', () => {
     await user.click(screen.getByRole('button', { name: t('decoder.addStep') }));
     await user.selectOptions(screen.getByLabelText(t('decoder.direction', { index: 1 })), 'encode');
     await waitFor(() =>
-      expect(document.querySelector('.chain-output')?.textContent).toMatch(
+      expect(document.querySelector('.decoder-raw')?.textContent).toMatch(
         /base64:encode\(x\)/,
       ),
     );
@@ -183,4 +183,15 @@ describe('DiffTab', () => {
     const init = call![1] as RequestInit;
     expect(JSON.parse(String(init.body)).mode).toBe('byte');
   });
+});
+
+it('offers codecs without digest algorithms and hides them during hash identification', async () => {
+  resetDecoderTabs();
+  render(<DecoderTab />);
+  const codec = await screen.findByRole('combobox', { name: t('decoder.codec', { index: 1 }) });
+  await waitFor(() => expect(codec.textContent).toContain('base64'));
+  expect(codec.textContent).not.toContain('sha256');
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: t('decoder.operation') }), 'hash');
+  expect(screen.queryByRole('combobox', { name: t('decoder.codec', { index: 1 }) })).toBeNull();
+  expect(screen.getByRole('button', { name: t('decoder.identifyHash') })).toBeTruthy();
 });

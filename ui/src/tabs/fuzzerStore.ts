@@ -20,6 +20,7 @@ let seq = 0;
 const listeners = new Set<Listener>();
 
 export interface FuzzerDraft {
+  autoContentLength?: boolean;
   httpMode?: HttpMode | null;
   id: string;
   title?: string;
@@ -151,6 +152,7 @@ export function openFuzzerRun(run: FuzzRun): void {
   addFuzzerDraft({
     ...newFuzzerDraft(run.url, run.template),
     mode: run.mode,
+    autoContentLength: run.auto_content_length ?? true,
     httpMode: run.http_mode ?? null,
     payloadText: run.payload_sets.map((items) => items.join('\n')),
     concurrency: run.speed.concurrency,

@@ -1,7 +1,6 @@
 export const DEFAULT_TAB_ORDER = [
-  'Dashboard',
-  'Issues',
   'Proxy',
+  'Issues',
   'Target',
   'Replay',
   'Fuzzer',

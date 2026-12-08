@@ -65,8 +65,8 @@ describe('what gets sent', () => {
   it('opens in Pretty while keeping the raw bytes exactly as captured', async () => {
     editor();
     expect(tab(t('detail.view.parsed')).getAttribute('aria-selected')).toBe('true');
-    expect(document.querySelector('.request-editor-view pre')?.textContent).toContain('"a": 1');
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(document.querySelector('.highlight-editor-overlay')?.textContent).toContain('"a": 1');
+    expect(box().readOnly).toBe(false);
 
     await userEvent.click(tab(t('detail.view.raw')));
     expect(box().value).toBe(RAW);
@@ -111,15 +111,15 @@ describe('views', () => {
   it('lays the body out in the pretty view', async () => {
     editor();
     await userEvent.click(tab(t('detail.view.parsed')));
-    expect(document.querySelector('.request-editor-view pre')?.textContent).toContain('"a": 1');
-    expect([...document.querySelectorAll('.request-editor-view .hljs-attr')].map((node) => node.textContent)).toContain('"a"');
+    expect(document.querySelector('.highlight-editor-overlay')?.textContent).toContain('"a": 1');
+    expect([...document.querySelectorAll('.highlight-editor-overlay .hljs-attr')].map((node) => node.textContent)).toContain('"a"');
   });
 
   it('leaves the headers alone when laying the body out', async () => {
     // Headers are not JSON, and are often the thing being tested.
     editor();
     await userEvent.click(tab(t('detail.view.parsed')));
-    expect(document.querySelector('.request-editor-view pre')?.textContent).toContain('Content-Type: application/json');
+    expect(document.querySelector('.highlight-editor-overlay')?.textContent).toContain('Content-Type: application/json');
   });
 
   it('shows a hex dump', async () => {
@@ -129,11 +129,12 @@ describe('views', () => {
     expect(screen.getByText(/50 4f 53 54/)).toBeTruthy();
   });
 
-  it('says a view is read only rather than ignoring typing', async () => {
+  it('allows editing the formatted JSON view', async () => {
     // Otherwise it is discovered by typing into a box that does nothing.
     editor();
     await userEvent.click(tab(t('detail.view.parsed')));
-    expect(screen.getByText(t('editor.viewOnly'))).toBeTruthy();
+    expect(box().readOnly).toBe(false);
+    expect(box().value).toContain('"a": 1');
   });
 
   it('has no text box outside the raw view', async () => {

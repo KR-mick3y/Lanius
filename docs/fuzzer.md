@@ -77,3 +77,10 @@ Lockstep instead advances sets together: a/1, b/2, c/3.
 Right-click the request editor to change GET to POST or POST to GET. Encoded
 form parameters move between the query and body; payload markers are preserved.
 Conversions that would discard a non-form body are disabled.
+
+## Packet destination and framing
+
+The substituted packet Host and request path determine each destination; **HTTPS**
+selects TLS. The request editor formats JSON and colors keys separately from values.
+Content-Length is automatic by default; toggle it in the editor context menu.
+The choice is retained with drafts and saved runs.

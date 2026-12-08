@@ -423,6 +423,8 @@ export interface RunResult {
 }
 
 export interface RunSummary {
+  auto_content_length?: boolean;
+  use_host_header?: boolean;
   http_mode?: HttpMode | null;
   id: string;
   mode: RunMode;

@@ -304,3 +304,14 @@ drop out-of-scope HTTP/HTTPS proxy traffic and all raw TCP/UDP while Lockdown
 is active. The global switch can also be forced before launch with
 `LANIUS_LOCKDOWN=1`. See [lockdown-mode.md](lockdown-mode.md) for the exact
 scope.
+
+## Reveal hidden browser elements
+
+**Settings > Proxy > HTTP body display > Reveal hidden elements** is off by default
+and saved with the project. When enabled, proxied HTML receives a script that
+reveals hidden inputs, hidden/inert attributes, closed details, display:none,
+visibility:hidden/collapse and zero-opacity elements, including dynamic additions.
+Reload an existing browser page after changing the setting; further pages passing
+through Lanius receive the same behavior. This changes delivered HTML and removes
+its CSP to allow the script. Non-HTML and bodies over 4 MiB are left unchanged.
+It cannot create content absent from the DOM or expose closed shadow roots.

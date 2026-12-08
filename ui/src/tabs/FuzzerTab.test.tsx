@@ -247,7 +247,7 @@ describe('FuzzerTab', () => {
     setFuzzerWorkspace({ tabs: [{ ...draft, url: 'http://imported.test', template: 'GET /imported HTTP/1.1\nHost: imported.test\n\n' }], activeId: draft.id });
 
     await waitFor(() => expect(templateBox().value).toContain('/imported'));
-    expect(screen.getByLabelText(t('fuzzer.targetUrl'))).toHaveProperty('value', 'http://imported.test');
+    expect(templateBox().value).toContain('Host: imported.test');
   });
 
   it('ignores result events belonging to other runs', async () => {
@@ -511,10 +511,7 @@ describe('FuzzerTab', () => {
     await waitFor(() =>
       expect(templateBox().value).toContain('GET /login?pw=guess'),
     );
-    expect(screen.getAllByLabelText(t('fuzzer.targetUrl')).at(-1)).toHaveProperty(
-      'value',
-      'http://app.test',
-    );
+    expect(templateBox().value).toContain('Host: app.test');
   });
 
   it('keeps an active run when another request is sent to Fuzzer', async () => {

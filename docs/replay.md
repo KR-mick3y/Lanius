@@ -42,7 +42,7 @@ also in the editor's context menu and have shortcuts under
 complete captured request or the held draft. Import is only in Replay, since a
 request can only be opened there.
 
-Use the HTTP version selector beside the target URL to inherit the project
+Use the HTTP version selector beside HTTPS to inherit the project
 default or choose Auto, forced HTTP/1.0, HTTP/1.1, or HTTP/2. The choice is saved
 with each draft and sent exchange, including redirect hops. A forced mode takes
 precedence over the request-line version; changing that line alone does not
@@ -62,3 +62,12 @@ The request editor's context menu offers **Change method to GET/POST**. For form
 requests, this moves encoded parameters between the query and body and updates
 content headers without decoding percent escapes. Conversion that would discard
 JSON or multipart data is disabled.
+
+## Packet destination and body editing
+
+The packet `Host` header (including an optional port) and request-line path
+determine the destination. Use the **HTTPS** checkbox to select TLS; there is no
+separate target address field. JSON opens formatted and editable with different
+key/value colors. Viewing Pretty alone does not rewrite captured body bytes.
+Content-Length is calculated from the encoded wire body by default. Right-click
+the request editor to disable **Automatic Content-Length** for that tab.

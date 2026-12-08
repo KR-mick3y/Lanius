@@ -1,3 +1,4 @@
+import { RevealHiddenToggle } from '../../components/RevealHiddenToggle';
 import { useEffect, useState } from 'react';
 
 import {
@@ -53,6 +54,8 @@ export function BodyDisplaySection() {
           {t('bodyDisplay.autoDecompress')}
         </label>
       </div>
+      <div className="settings-row"><RevealHiddenToggle /></div>
+      <p className="muted">{t('proxy.revealHiddenHelp')}</p>
     </section>
   );
 }

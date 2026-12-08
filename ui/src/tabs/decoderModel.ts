@@ -7,6 +7,7 @@
 import type { ChainStep } from '../api/client';
 
 export interface DecoderTabState {
+  operation?: 'transform' | 'hash';
   id: string;
   title: string;
   input: string;

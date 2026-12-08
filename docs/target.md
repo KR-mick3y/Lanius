@@ -80,3 +80,10 @@ to discard unsaved changes.
 In Lockdown settings, the separate scope egress option can prevent
 out-of-scope traffic from being sent at all while Lockdown is active; see
 [lockdown-mode.md](lockdown-mode.md).
+
+## Import scope patterns
+
+Use **Import file** in Scope to load one domain, URL, wildcard or regex pattern
+per line. The selected Include/Exclude and regex settings apply to the file.
+Blank lines, `#` comments and duplicate lines are skipped. Import reports successes
+and failures with line numbers and continues after invalid entries (1 MiB / 5,000 patterns maximum).

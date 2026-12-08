@@ -286,3 +286,10 @@ def test_content_length_is_set_for_bodies(client, echo_server) -> None:
         json={"url": f"{echo_server}/cl", "method": "POST", "body": "12345"},
     ).json()
     assert "body=12345" in data["body"]
+
+
+def test_reveal_hidden_setting_is_off_by_default_and_persisted(client):
+    assert client.get('/api/reveal-hidden').json() == {'enabled': False}
+    assert client.put('/api/reveal-hidden', json={'enabled': True}).json() == {'enabled': True}
+    assert client.get('/api/reveal-hidden').json() == {'enabled': True}
+    assert client.put('/api/reveal-hidden', json={'enabled': False}).json() == {'enabled': False}

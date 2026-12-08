@@ -46,7 +46,7 @@ it('defaults to automatic decompression and persists the toggle', async () => {
 
 it('confirms only after the server accepts a change and reports failed saves', async () => {
   render(<BodyDisplaySection />);
-  const toggle = await screen.findByRole('checkbox');
+  const toggle = await screen.findByRole('checkbox', { name: t('bodyDisplay.autoDecompress') });
   await waitFor(() => expect((toggle as HTMLInputElement).disabled).toBe(false));
   expect(screen.queryByRole('status')).toBeNull();
   let finish!: (response: Response) => void;

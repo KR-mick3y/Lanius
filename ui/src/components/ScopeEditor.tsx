@@ -1,3 +1,4 @@
+import { scopeFilePatterns } from './scopeFile';
 import { useState } from 'react';
 
 import type { ScopeRule, ScopeState } from '../api/types';
@@ -24,6 +25,25 @@ export function ScopeEditor({
   onRestrictCapture,
 }: Props) {
   const t = useT();
+  const [importing, setImporting] = useState(false);
+  const [importReport, setImportReport] = useState('');
+  const importFile = async (file: File) => {
+    if (importing) return;
+    setImporting(true); setImportReport('');
+    try {
+      if (file.size > 1024 * 1024) throw new Error(t('scope.fileTooLarge'));
+      const patterns = scopeFilePatterns(await file.text());
+      if (patterns.length > 5000) throw new Error(t('scope.fileTooLarge'));
+      let added = 0;
+      const failures: string[] = [];
+      for (const item of patterns) {
+        try { await onAddUrl(item.pattern, kind, regex); added++; }
+        catch (error) { failures.push(`${item.line}: ${String(error)}`); }
+      }
+      setImportReport(t('scope.importReport', { added, failed: failures.length }) + (failures.length ? '\n' + failures.join('\n') : ''));
+    } catch (error) { setError(errorMessage(error)); }
+    finally { setImporting(false); }
+  };
   const columns = useResizableColumns('lanius.columns.scope', [120, 480, 100, 100]);
   const [url, setUrl] = useState('');
   const [kind, setKind] = useState<'include' | 'exclude'>('include');
@@ -117,7 +137,12 @@ export function ScopeEditor({
           onValueChange={setUrl}
           onKeyDown={(e) => e.key === 'Enter' && void add()}
         />
-        <button onClick={() => void add()}>{t('scope.addRule')}</button>
+        <button disabled={importing} onClick={() => void add()}>{t('scope.addRule')}</button>
+        <label className="scope-file-upload">{t('scope.importFile')}
+          <input type="file" accept=".txt,.list,text/plain" disabled={importing} onChange={(event) => {
+            const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file);
+          }} />
+        </label>
         <label>
           <input type="checkbox" checked={regex} onChange={(e) => setRegex(e.target.checked)} />
           {t('scope.regex')}
@@ -136,6 +161,7 @@ export function ScopeEditor({
       </div>
       <p className="muted scope-pattern-hint">{t(regex ? 'scope.regexHint' : 'scope.hostPatternHint')}</p>
       {error && <div className="banner error" role="alert">{renderMessage(error, t)}</div>}
+      {importReport && <pre role="status">{importReport}</pre>}
       <div className="scope-summary muted">
         {t('scope.summary', {
           includes: summary.includes,

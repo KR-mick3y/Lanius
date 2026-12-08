@@ -14,17 +14,28 @@ export function requestTarget(flow: FlowSummary): string {
   return `${flow.path ?? '/'}${flow.query ? `?${flow.query}` : ''}`;
 }
 
+/** Materialize HTTP/2 authority and non-default ports for editable requests. */
+export function editableRequestHeaders(flow: FlowSummary, detail?: FlowDetail | null): [string, string][] {
+  const headers = detail?.request_headers ?? [];
+  if (headers.some(([name]) => name.toLowerCase() === 'host')) return headers;
+  const host = flow.host?.includes(':') && !flow.host.startsWith('[') ? `[${flow.host}]` : (flow.host ?? '');
+  const defaultPort = flow.scheme === 'https' ? 443 : 80;
+  const authority = host + (flow.port && flow.port !== defaultPort ? `:${flow.port}` : '');
+  return [['Host', authority], ...headers];
+}
+
 /** The request as it went over the wire. */
 export function rawRequest(
   flow: FlowSummary,
   detail: FlowDetail | null | undefined,
+  editable = false,
 ): string {
   const version = flow.http_version ?? detail?.http_version ?? 'HTTP/1.1';
   const line = `${flow.method ?? 'GET'} ${requestTarget(flow)} ${version}`;
   // Fall back to a Host header: without one the text is not a request
   // any server would accept, which matters because this is the text
   // Replay edits and sends.
-  const headers = detail?.request_headers ?? [['Host', flow.host ?? '']];
+  const headers = editable ? editableRequestHeaders(flow, detail) : detail?.request_headers ?? editableRequestHeaders(flow);
   return join(line, headers, detail?.request_body ?? '');
 }
 

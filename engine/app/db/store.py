@@ -1769,6 +1769,11 @@ class FlowStore:
                  run["speed"]["delay"], run["total"], run["status"],
                  run["started_at"], run["finished_at"], run["error"], run.get("http_mode")),
             )
+            self._conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                ("fuzzer_request_options:" + run["id"], json.dumps({
+                    "auto_content_length": run.get("auto_content_length", True),
+                    "use_host_header": run.get("use_host_header", False),
+                })))
             self._conn.commit()
 
     def save_fuzzer_result(self, run_id: str, result: dict[str, Any]) -> None:
@@ -1793,6 +1798,8 @@ class FlowStore:
             results = (self._read_conn.execute(
                 "SELECT * FROM fuzzer_results ORDER BY run_id, result_index"
             ).fetchall() if include_results else [])
+            options = {row["key"]: json.loads(row["value"]) for row in self._read_conn.execute(
+                "SELECT key, value FROM settings WHERE key LIKE 'fuzzer_request_options:%'").fetchall()}
         by_id: dict[str, list[dict[str, Any]]] = {}
         for row in results:
             by_id.setdefault(row["run_id"], []).append({
@@ -1805,6 +1812,7 @@ class FlowStore:
                 "flow_id": row["flow_id"],
             })
         return [{
+            **options.get("fuzzer_request_options:" + row["id"], {}),
             "id": row["id"], "mode": row["mode"], "url": row["url"],
             "template": row["template"], "http_mode": row["http_mode"],
             "payload_sets": json.loads(row["payload_sets"]),

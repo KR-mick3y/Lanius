@@ -61,7 +61,6 @@ import { sendTextToFuzzer } from './fuzzerStore';
 import { notifyRequestTransferred } from '../requestTransfers';
 import { useShortcut } from '../useShortcut';
 import { withShortcut } from '../shortcuts';
-import { UndoableInput } from '../components/UndoableText';
 import { EditableTabTitle } from '../components/EditableTabTitle';
 import { useTabDragReorder } from '../components/useTabDragReorder';
 import { useToast } from '../components/Toast';
@@ -88,7 +87,7 @@ function redirectFor(
   }
 }
 
-function redirectSignature(request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode'>): string {
+function redirectSignature(request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode' | 'autoContentLength'>): string {
   const payload = toSendPayload(request.url, request.text, request.httpMode);
   return `${payload.method.toUpperCase()} ${payload.url}`;
 }
@@ -217,6 +216,7 @@ export function ReplayTabView() {
 
   const editorMenu = useEditorMenu(
     [
+      { label: t('request.autoLength') + ((active?.autoContentLength ?? true) ? ' ✓' : ''), onSelect: () => { if (active) editReplayTab(active.id, { autoContentLength: !(active.autoContentLength ?? true) }); } },
       ...(['GET', 'POST'] as const).map((method) => ({
         label: t('editor.changeMethod', { method }),
         disabled: changeRequestMethod(active?.text ?? '', method) === (active?.text ?? ''),
@@ -293,7 +293,7 @@ export function ReplayTabView() {
 
   const sendChain = async (
     requestId: string,
-    initialRequest: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode'>,
+    initialRequest: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode' | 'autoContentLength'>,
     initialIndex: number | null,
     followAutomatically: boolean,
     signal: AbortSignal,
@@ -308,7 +308,7 @@ export function ReplayTabView() {
         let response: ReplayResponse;
         try {
           response = trimResponse(await sendReplayRequest(
-            toSendPayload(request.url, request.text, request.httpMode),
+            { ...toSendPayload(request.url, request.text, request.httpMode), auto_content_length: request.autoContentLength ?? true },
             signal,
           ));
         } catch (err) {
@@ -350,7 +350,7 @@ export function ReplayTabView() {
 
         seen.add(signature);
         redirectsFollowed += 1;
-        request = { url: next.url, text: next.text, httpMode: request.httpMode ?? null };
+        request = { url: next.url, text: next.text, httpMode: request.httpMode ?? null, autoContentLength: request.autoContentLength ?? true };
         startedIndex = null;
         editReplayTab(requestId, request);
         updateTab(requestId, { sending: true, error: null });
@@ -368,7 +368,7 @@ export function ReplayTabView() {
 
   const startSend = async (
     requestId: string,
-    request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode'>,
+    request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode' | 'autoContentLength'>,
     startedIndex: number | null,
   ) => {
     if (sendingIds.current.has(requestId)) return;
@@ -392,14 +392,14 @@ export function ReplayTabView() {
     if (!active || active.sending) return;
     await startSend(
       active.id,
-      { url: active.url, text: active.text, httpMode: active.httpMode ?? null },
+      { url: active.url, text: active.text, httpMode: active.httpMode ?? null, autoContentLength: active.autoContentLength ?? true },
       active.historyIndex ?? null,
     );
   };
 
   const followRedirect = async () => {
     if (!active || active.sending || !activeRedirect) return;
-    const request = { url: activeRedirect.url, text: activeRedirect.text, httpMode: active.httpMode ?? null };
+    const request = { url: activeRedirect.url, text: activeRedirect.text, httpMode: active.httpMode ?? null, autoContentLength: active.autoContentLength ?? true };
     editReplayTab(active.id, request);
     await startSend(active.id, request, null);
   };
@@ -438,7 +438,7 @@ export function ReplayTabView() {
           onChange={(text) => editReplayTab(active.id, { text })}
           pluginLocation="replay"
           onContextMenu={editorMenu.open}
-          initialView="raw"
+          initialView="pretty"
           enableFindReplace
           extraControls={<RequestShareButtons
             onExport={exportActive}
@@ -580,13 +580,8 @@ export function ReplayTabView() {
       {active ? (
         <>
           <div className="replay-controls">
-            <UndoableInput
-              className="target"
-              value={active.url}
-              historyKey={`${active.id}:url`}
-              onValueChange={(value) => editReplayTab(active.id, { url: value })}
-              placeholder={t('replay.targetPlaceholder')}
-            />
+            <label><input type="checkbox" checked={active.url.startsWith('https:')}
+              onChange={(event) => editReplayTab(active.id, { url: event.target.checked ? 'https://example.com' : 'http://example.com' })} /> HTTPS</label>
             <HttpModeSelect value={active.httpMode} onChange={(httpMode) => editReplayTab(active.id, { httpMode })} />
             {(active.history?.length ?? 0) > 0 && (
               <div className="replay-history-controls" role="group" aria-label={t('replay.history')}>

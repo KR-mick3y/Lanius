@@ -12,6 +12,7 @@ import itertools
 import logging
 import time
 import uuid
+from urllib.parse import urlsplit, urlunsplit
 from dataclasses import dataclass, field
 from typing import Any, Iterator, Literal, Sequence
 
@@ -239,6 +240,8 @@ class FuzzRun:
     template: str
     total: int
     http_mode: HttpMode | None = None
+    auto_content_length: bool = True
+    use_host_header: bool = False
     payload_sets: list[list[str]] = field(default_factory=list)
     speed: RunSpeed = field(default_factory=lambda: RunSpeed())
     results: list[RunResult] = field(default_factory=list)
@@ -257,6 +260,8 @@ class FuzzRun:
             "id": self.id,
             "mode": self.mode,
             "http_mode": self.http_mode,
+            "auto_content_length": self.auto_content_length,
+            "use_host_header": self.use_host_header,
             "url": self.url,
             "status": self.status,
             "total": self.total,
@@ -280,6 +285,8 @@ class FuzzRun:
         return cls(
             id=data["id"], mode=data["mode"], url=data["url"],
             template=data["template"], total=data["total"], http_mode=data.get("http_mode"),
+            auto_content_length=data.get("auto_content_length", True),
+            use_host_header=data.get("use_host_header", False),
             payload_sets=data["payload_sets"], speed=RunSpeed(**data["speed"]),
             results=[RunResult(**item) for item in data.get("results", [])],
             completed_count=data.get("completed", len(data.get("results", []))),
@@ -288,7 +295,7 @@ class FuzzRun:
         )
 
 
-def parse_request_template(url: str, text: str) -> dict[str, Any]:
+def parse_request_template(url: str, text: str, use_host_header: bool = False) -> dict[str, Any]:
     """Parse raw HTTP text (markers already substituted) into a send payload."""
     normalized = text.replace("\r\n", "\n")
     separator = normalized.find("\n\n")
@@ -316,6 +323,17 @@ def parse_request_template(url: str, text: str) -> dict[str, Any]:
         if target.lower().startswith(("http://", "https://"))
         else f"{base}{'' if target.startswith('/') else '/'}{target}"
     )
+    if use_host_header:
+        hosts = [value for name, value in headers if name.lower() == "host"]
+        if len(hosts) != 1 or not hosts[0] or any(char.isspace() or char in "/?#@" for char in hosts[0]):
+            raise FuzzerError("Exactly one valid Host header is required")
+        scheme = urlsplit(url).scheme or "http"
+        destination = urlsplit(f"{scheme}://{hosts[0]}")
+        if not destination.hostname:
+            raise FuzzerError("Invalid Host header")
+        destination.port  # Validate the explicit port before creating a socket.
+        path = urlsplit(target) if target.lower().startswith(("http://", "https://")) else urlsplit('/' + target.lstrip('/'))
+        absolute = urlunsplit((scheme, hosts[0], path.path or '/', path.query, ''))
     return {"url": absolute, "method": method, "headers": headers, "body": body,
             "http_version": parts[2] if len(parts) > 2 else "HTTP/1.1"}
 
@@ -391,6 +409,8 @@ class FuzzerAddon:
         payload_sets: Sequence[Sequence[str]],
         speed: RunSpeed | None = None,
         http_mode: HttpMode | None = None,
+        auto_content_length: bool = True,
+        use_host_header: bool = False,
     ) -> FuzzRun:
         total = self.plan(
             mode=mode, template=template, payload_sets=payload_sets
@@ -405,6 +425,8 @@ class FuzzerAddon:
             url=url,
             template=template,
             http_mode=selected_mode,
+            auto_content_length=auto_content_length,
+            use_host_header=use_host_header,
             total=total,
             payload_sets=[list(items) for items in payload_sets],
             # Falls back to the addon's configured default, so an
@@ -476,11 +498,12 @@ class FuzzerAddon:
             try:
                 # Building requests is pure CPU work: keep it off the loop.
                 payload = await asyncio.to_thread(
-                    _render_request, run.url, run.template, slots
+                    _render_request, run.url, run.template, slots, run.use_host_header
                 )
                 flow = build_flow(
                     **payload,
                     encode_content_body=self.replay.auto_decompress,
+                    auto_content_length=run.auto_content_length,
                 )
                 record = await self.replay.send(
                     flow, http_mode=run.http_mode, source="fuzzer",
@@ -587,6 +610,6 @@ class FuzzerAddon:
 
 
 def _render_request(
-    url: str, template: str, slots: list[str | None]
+    url: str, template: str, slots: list[str | None], use_host_header: bool = False
 ) -> dict[str, Any]:
-    return parse_request_template(url, apply_payloads(template, slots))
+    return parse_request_template(url, apply_payloads(template, slots), use_host_header)

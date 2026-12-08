@@ -151,3 +151,15 @@ describe('ScopeEditor editing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
+
+it('imports each unique non-empty line and continues after an invalid pattern', async () => {
+  const onAddUrl = vi.fn(async (pattern: string) => { if (pattern === 'invalid') throw new Error('invalid pattern'); });
+  render(<ScopeEditor scope={{ rules: [], restrict_capture: false }} onAddUrl={onAddUrl}
+    onUpdate={vi.fn()} onDelete={vi.fn()} onRestrictCapture={vi.fn()} />);
+  const file = new File(['unused'], 'domains.txt', { type: 'text/plain' });
+  Object.defineProperty(file, 'text', { value: async () => '\uFEFFexample.test\r\n# comment\n\ninvalid\n*.next.test\nexample.test' });
+  fireEvent.change(screen.getByLabelText(t('scope.importFile')), { target: { files: [file] } });
+  await waitFor(() => expect(onAddUrl).toHaveBeenCalledTimes(3));
+  expect(onAddUrl.mock.calls.map(([pattern]) => pattern)).toEqual(['example.test', 'invalid', '*.next.test']);
+  expect(await screen.findByText(new RegExp(t('scope.importReport', { added: 2, failed: 1 })))).toBeTruthy();
+});

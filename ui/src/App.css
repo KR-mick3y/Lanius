@@ -7942,3 +7942,17 @@ pre.response-preview-text {
 
 .replay-group-controls { display: flex; align-items: center; gap: 8px; padding: 6px 10px; flex-wrap: wrap; }
 .replay-group-controls input[type="color"] { width: 36px; height: 26px; padding: 2px; }
+
+.decoder-columns { flex: 1; min-height: 0; }
+.decoder-columns .field, .decoder-columns .decoder-result { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.decoder-columns textarea, .decoder-columns .decoder-raw { flex: 1; min-height: 0; max-height: none; overflow: auto; }
+.decoder-controls { flex-wrap: wrap; }
+.decoder-controls .chain-step { flex: 0 1 auto; }
+.intercept-pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); flex: 1; min-height: 0; gap: 8px; }
+.intercept-packet { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.intercept-packet .highlight-editor { flex: 1; min-height: 0; }
+.intercept-packet-search { display: flex; align-items: center; gap: 4px; padding: 4px; }
+.intercept-packet-search input { flex: 1; min-width: 50px; }
+.intercept-split .intercept-queue { height: 100%; overflow: auto; }
+.scope-file-upload { display: inline-flex; align-items: center; gap: 4px; }
+.scope-file-upload input { max-width: 210px; }

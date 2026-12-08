@@ -24,6 +24,8 @@ export function bodyLanguage(
   const contentType = headers?.find(([name]) => name.toLowerCase() === 'content-type')?.[1];
   const mime = (contentType ?? fallbackMime ?? '').split(';', 1)[0].trim().toLowerCase();
 
+  if (body.length <= HIGHLIGHT_LIMIT && isFormattable(body)) return 'json';
+
   if (mime === 'text/html' || mime === 'application/xhtml+xml' ||
       mime === 'image/svg+xml' || mime === 'text/xml' ||
       mime === 'application/xml' || mime.endsWith('+xml')) return 'xml';

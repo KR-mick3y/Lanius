@@ -479,6 +479,7 @@ export function setHttpProtocol(mode: import('./types').HttpMode): Promise<{ mod
 }
 
 export function sendReplayRequest(payload: {
+  auto_content_length?: boolean;
   http_mode?: import('./types').HttpMode | null;
   http_version?: string;
   url: string;
@@ -634,6 +635,8 @@ export function getPositions(
 }
 
 export interface RunConfig {
+  auto_content_length?: boolean;
+  use_host_header?: boolean;
   http_mode?: import('./types').HttpMode | null;
   url: string;
   template: string;
@@ -1955,4 +1958,9 @@ export function renamePayloadSet(
 
 export function identifyHash(value: string): Promise<{ candidates: { name: string; hashcat: number | null; john: string | null; extended: boolean }[] }> {
   return request('/api/hash/identify', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ value }) });
+}
+
+export function getRevealHidden(): Promise<{ enabled: boolean }> { return request('/api/reveal-hidden'); }
+export function setRevealHidden(enabled: boolean): Promise<{ enabled: boolean }> {
+  return request('/api/reveal-hidden', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
 }

@@ -29,3 +29,10 @@ included in the rule list and remain disabled until selected.
 Edits made to a held request are kept as versions, so the
 [proxy history](proxy.md) can show the original, automatically modified and
 final request side by side.
+
+## Queue, paired packets and search
+
+Held packets appear in a resizable queue above the editors. A held response shows
+its corresponding request on the left and editable response on the right. Each
+pane has its own search term, match count and previous/next controls. Search terms
+survive forwarding and an empty queue until cleared or closed with ×.

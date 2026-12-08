@@ -6,7 +6,6 @@ flight, change it, and send it again. Each feature has its own page:
 
 ## Proxy
 
-- [Dashboard](dashboard.md): live overview of the current capture.
 - [Proxy History](proxy.md): every request and response, with search,
   filters, masking and version comparison.
 - [Intercept](intercept.md): hold and edit requests and responses, plus

@@ -28,7 +28,7 @@ import {
   type BodyView,
 } from './bodyFormat';
 import { useT } from '../i18n';
-import { HighlightedEditor, HighlightedMessage } from './SyntaxCode';
+import { HighlightedEditor } from './SyntaxCode';
 import { messageHeaders } from './syntaxLanguage';
 import { CodeDisplayControls } from './CodeDisplayControls';
 import { MarkedText } from './MarkedText';
@@ -228,7 +228,7 @@ export function RequestEditor({
           <PluginViewTabs views={pluginViews} active={view} onSelect={changeView} />
         </div>
 
-        {view !== 'raw' && !pluginView && (
+        {view !== 'raw' && view !== 'pretty' && !pluginView && (
           // Said plainly rather than left to be discovered by typing
           // into a box that ignores you.
           <span className="muted">{t('editor.viewOnly')}</span>
@@ -299,9 +299,9 @@ export function RequestEditor({
           className={className || 'mono'}
           wrap={wrap}
         />
-      ) : view === 'raw' ? (
+      ) : view === 'raw' || view === 'pretty' ? (
         <HighlightedEditor
-          text={value}
+          text={shown}
           headers={headers}
           onChange={onChange}
           className={className || 'mono'}
@@ -321,9 +321,7 @@ export function RequestEditor({
         />
       ) : (
         <div className="request-editor-view" onContextMenu={onContextMenu}>
-          {view === 'pretty'
-            ? <HighlightedMessage className={className || ''} text={shown} headers={headers} showLineEndings={showLineEndings} wrap={wrap} highlightPattern={highlightPattern} query={query} activeIndex={searchMode && matches.length ? currentIndex : null} />
-            : <pre className={className} data-view={view}><MarkedText text={shown} query={query} activeIndex={searchMode && matches.length ? currentIndex : null} /></pre>}
+          <pre className={className} data-view={view}><MarkedText text={shown} query={query} activeIndex={searchMode && matches.length ? currentIndex : null} /></pre>
           {truncated > 0 && (
             <p className="muted">
               {t('detail.hexTruncated', { count: String(truncated) })}

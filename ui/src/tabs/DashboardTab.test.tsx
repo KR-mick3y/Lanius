@@ -444,9 +444,9 @@ describe('title bar', () => {
     const issues = await screen.findByRole('button', { name: t('issues.title') });
     const tabs = within(issues.closest('nav')!).getAllByRole('button');
     expect(tabs.slice(0, 3).map((button) => button.textContent)).toEqual([
-      t('dash.title'),
-      t('issues.title'),
       'Proxy',
+      t('issues.title'),
+      'Target',
     ]);
   });
 
@@ -481,7 +481,7 @@ describe('title bar', () => {
   it('lets the user drag tabs into a persistent order', async () => {
     render(<App />);
     const target = await screen.findByRole('button', { name: 'Target' });
-    const dashboard = screen.getByRole('button', { name: t('dash.title') });
+    const dashboard = screen.getByRole('button', { name: 'Replay' });
     const transfer = {
       dropEffect: 'none',
       effectAllowed: 'none',
@@ -497,18 +497,19 @@ describe('title bar', () => {
 
     const tabs = within(dashboard.closest('nav')!).getAllByRole('button');
     expect(tabs.slice(0, 3).map((button) => button.textContent)).toEqual([
-      t('dash.title'),
-      'Target',
       'Proxy',
-    ]);
-    expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_STORAGE_KEY)!).slice(0, 3)).toEqual([
-      'Dashboard',
+      'Replay',
       'Target',
+    ]);
+    expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_STORAGE_KEY)!).slice(0, 4)).toEqual([
+      'Proxy',
       'Issues',
+      'Replay',
+      'Target',
     ]);
   });
 
-  it('opens the dashboard when the wordmark is clicked', async () => {
+  it('opens Proxy when the wordmark is clicked', async () => {
     payload = populated;
     render(<App />);
 
@@ -517,16 +518,7 @@ describe('title bar', () => {
     expect(screen.getByRole('button', { name: 'Proxy' }).className).toContain('active');
 
     await userEvent.click(screen.getByRole('button', { name: t('dash.home') }));
-    expect(screen.getByRole('button', { name: t('dash.title') }).className).toContain('active');
-  });
-
-  it('opens Settings on the Project tab from the project size card', async () => {
-    render(<App />);
-
-    await userEvent.click(await screen.findByRole('button', { name: /64 KB/ }));
-    expect(screen.getByRole('button', { name: 'Settings' }).className).toContain('active');
-    expect(screen.getByRole('button', { name: t('settings.group.project') }).className).toContain('active');
-    expect(screen.getByRole('heading', { name: t('project.section') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Proxy' }).className).toContain('active');
   });
 
   it('keeps Target and Logger filters when switching workspace tabs', async () => {
@@ -574,7 +566,7 @@ describe('title bar', () => {
     const table = document.querySelector('.flow-table-wrap') as HTMLElement;
     table.scrollTop = 40;
 
-    await user.click(screen.getByRole('button', { name: t('dash.title') }));
+    await user.click(screen.getByRole('button', { name: 'Logger' }));
     await user.click(screen.getByRole('button', { name: 'Proxy' }));
 
     expect(screen.getByPlaceholderText(t('proxy.searchPlaceholder'))).toBe(search);
@@ -610,51 +602,10 @@ describe('title bar', () => {
     expect(screen.getByText(t('detail.selectPrompt'))).toBeTruthy();
   });
 
-  it('opens HTTP History filtered to a dashboard method', async () => {
-    payload = populated;
-    const user = userEvent.setup();
-    render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Proxy' }));
-
-    const search = await screen.findByPlaceholderText(t('proxy.searchPlaceholder'));
-    await user.type(search, 'old');
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) =>
-      String(url).includes('search=old')
-    )).toBe(true));
-    const page = screen.getByRole('spinbutton', { name: t('proxy.historyPageLabel') });
-    await user.clear(page);
-    await user.type(page, '3');
-    await user.click(screen.getByRole('button', { name: t('proxy.jumpToPage') }));
-    await user.click(screen.getByRole('button', { name: t('proxy.intercept') }));
-    await user.click(screen.getByRole('button', { name: t('dash.title') }));
-
-    await user.click(await screen.findByRole('button', { name: 'POST 7' }));
-    expect(screen.getByRole('button', { name: t('proxy.history') }).className).toBe('active');
-    expect(screen.getByPlaceholderText(t('proxy.searchPlaceholder'))).toHaveProperty('value', '');
-    expect(screen.getByRole('spinbutton', { name: t('proxy.historyPageLabel') })).toHaveProperty('value', '1');
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => {
-      const parsed = new URL(String(url));
-      return parsed.pathname === '/api/flows'
-        && parsed.searchParams.get('methods') === 'POST'
-        && !parsed.searchParams.has('offset')
-        && !parsed.searchParams.has('cursor')
-        && !parsed.searchParams.has('search');
-    })).toBe(true));
-    await user.click(screen.getByRole('button', { name: t('filter.buttonActive', { count: '1' }) }));
-    expect(screen.getByLabelText('POST')).toHaveProperty('checked', true);
-    await user.click(screen.getByRole('button', { name: t('filter.apply') }));
-    await user.type(screen.getByPlaceholderText(t('proxy.searchPlaceholder')), 'new');
-    await user.click(screen.getByRole('button', { name: t('dash.title') }));
-    await user.click(screen.getByRole('button', { name: 'Proxy' }));
-    expect(screen.getByPlaceholderText(t('proxy.searchPlaceholder'))).toHaveProperty('value', 'new');
-    await user.click(screen.getByRole('button', { name: t('dash.title') }));
-    await user.click(await screen.findByRole('button', { name: 'POST 7' }));
-    expect(screen.getByPlaceholderText(t('proxy.searchPlaceholder'))).toHaveProperty('value', '');
-  });
-
-  it('starts on the dashboard', async () => {
+  it('starts on Proxy without a Dashboard tab', async () => {
     payload = populated;
     render(<App />);
-    expect(await screen.findByText(t('dash.subtitle'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Proxy' }).className).toContain('active');
+    expect(screen.queryByRole('button', { name: t('dash.title') })).toBeNull();
   });
 });

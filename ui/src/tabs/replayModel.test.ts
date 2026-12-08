@@ -139,28 +139,28 @@ describe('tabFromFlow', () => {
 });
 
 describe('toSendPayload', () => {
-  it('resolves a relative target against the tab origin', () => {
+  it('resolves a relative target against the packet Host', () => {
     const payload = toSendPayload(
       'http://127.0.0.1:9000',
       'GET /a?b=1 HTTP/1.1\nHost: h\n\n',
     );
-    expect(payload.url).toBe('http://127.0.0.1:9000/a?b=1');
+    expect(payload.url).toBe('http://h/a?b=1');
     expect(payload.method).toBe('GET');
     expect(payload.headers).toEqual([['Host', 'h']]);
     expect(payload.body).toBe('');
   });
 
-  it('keeps absolute request targets', () => {
+  it('uses the Host authority even for absolute request targets', () => {
     const payload = toSendPayload(
       'http://ignored',
-      'GET http://other.io/x HTTP/1.1\n\n',
+      'GET http://other.io/x HTTP/1.1\nHost: packet.test:8080\n\n',
     );
-    expect(payload.url).toBe('http://other.io/x');
+    expect(payload.url).toBe('http://packet.test:8080/x');
   });
 
   it('handles a trailing slash on the origin', () => {
     expect(
-      toSendPayload('http://h:1/', 'GET /a HTTP/1.1\n\n').url,
+      toSendPayload('http://h:1/', 'GET /a HTTP/1.1\nHost: h:1\n\n').url,
     ).toBe('http://h:1/a');
   });
 
@@ -374,7 +374,15 @@ describe('the bytes that go on the wire', () => {
 
 
 it('carries the raw HTTP version and explicit protocol override to the engine', () => {
-  const payload = toSendPayload('https://example.test', 'GET / HTTP/1.0\n\n', 'http2');
+  const payload = toSendPayload('https://example.test', 'GET / HTTP/1.0\nHost: example.test\n\n', 'http2');
   expect(payload.http_version).toBe('HTTP/1.0');
   expect(payload.http_mode).toBe('http2');
+});
+
+it('materializes the captured authority and port when HTTP/2 has no Host header', () => {
+  const source = flow({ port: 8443, http_version: 'HTTP/2.0' });
+  const detail = { ...source, request_headers: [['Content-Type', 'application/json']], request_body: '{"a":1}' } as unknown as FlowDetail;
+  const tab = tabFromFlow(source, detail);
+  expect(tab.text).toContain('Host: api.test:8443');
+  expect(toSendPayload(tab.url, tab.text).url).toBe('https://api.test:8443/v1/login?next=/home');
 });

@@ -13,7 +13,6 @@ import { flowMenuItems, flowUrl } from '../tabs/flowMenu';
 import { useAddRequestScopeRule } from './requestScope';
 import { OpenBrowserButton } from './OpenBrowserButton';
 import { MatchReplaceButton } from './MatchReplaceDialog';
-import { HighlightedEditor } from './SyntaxCode';
 import { ContextMenu, useContextMenu } from './ContextMenu';
 import { encodeMenuItems, replaceRange } from './encodeMenu';
 import { useCodegenMenu } from './useCodegenMenu';
@@ -21,7 +20,8 @@ import { usePluginActions } from './usePluginActions';
 import { PluginMessageView, PluginViewTabs } from './PluginMessageView';
 import { findPluginView, usePluginMessageViews, viewsForSide, type PluginViewKey } from './pluginMessageViews';
 import { FilterDialog, countActive } from './FilterDialog';
-import { FixedSidebarSplit } from './FixedSidebarSplit';
+import { Split } from './Split';
+import { InterceptPacket } from './InterceptPacket';
 import { matchesFilters } from '../tabs/proxyModel';
 import { useShortcuts } from '../useShortcut';
 import { UndoableInput } from './UndoableText';
@@ -126,6 +126,8 @@ export function InterceptPanel({
   const [error, setError] = useState<Message | null>(null);
   const menu = useContextMenu<HeldMenuTarget>();
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const [requestQuery, setRequestQuery] = useState('');
+  const [responseQuery, setResponseQuery] = useState('');
   // Captured on open: clicking a menu item moves focus, which would
   // otherwise collapse the selection before it is encoded. Null when the
   // menu was opened somewhere other than an editable message.
@@ -162,9 +164,7 @@ export function InterceptPanel({
         port: current.request_variants[stage].port,
       }
     : current;
-  const shownHeaders = current?.phase === 'request'
-    ? (stage !== 'modified' ? current.request_variants?.[stage]?.headers : null) ?? current.request_headers
-    : (stage !== 'modified' ? current?.response_variants?.[stage]?.headers : null) ?? current?.response_headers ?? [];
+
 
   useEffect(() => {
     const keys = new Set(paused.map((flow) => `${flow.id}:${flow.phase}`));
@@ -432,11 +432,10 @@ export function InterceptPanel({
       <FilterDialog open={filterOpen} filters={filters} title={t('intercept.filterTitle')}
         onClose={() => setFilterOpen(false)} onApply={setFilters} />
       {paused.length > 0 ? (
-        <FixedSidebarSplit
-          storageKey="lanius.intercept.queueWidth"
-          label={t('intercept.resizeQueue')}
+        <Split direction="vertical" initial={0.22} label={t('intercept.resizeQueue')}
+          storageKey="lanius.intercept.queueHeight"
           className="intercept-split"
-          sidebar={
+          first={
             <ul className="intercept-queue" aria-label={t('intercept.queueLabel')} onKeyDown={moveInQueue}>
               {visiblePaused.map((flow) => (
                 <li key={flow.id}>
@@ -469,7 +468,7 @@ export function InterceptPanel({
               )}
             </ul>
           }
-          content={
+          second={
             <div className="intercept-detail">
               {current ? (
                 <>
@@ -501,27 +500,19 @@ export function InterceptPanel({
                     {dirty && <span className="muted">{t('intercept.forwardUsesModified')}</span>}
                     <RequestShareButtons onExport={exportHeld} />
                   </div>
-                  {pluginView ? <div className="intercept-editor-shell">
-                    <PluginMessageView
-                      key={`${pluginView.id}:${currentKey}:${stage}`}
-                      view={pluginView}
-                      message={{ side: current.phase, location: 'intercept', raw: shown, flow_id: current.id }}
-                      onChange={stage === 'modified' ? changeDraft : undefined}
-                      className="intercept-editor mono"
-                    />
-                  </div> : <div className="intercept-editor-shell" onContextMenu={openCurrentMenu}>
-                    <HighlightedEditor
-                      className="intercept-editor mono"
-                      text={shown}
-                      historyKey={`${currentKey}:${stage}`}
-                      onChange={changeDraft}
-                      editorRef={editorRef}
-                      readOnly={stage !== 'modified'}
-                      label={t('intercept.editor')}
-                      headers={shownHeaders}
-                      responsePath={current.path}
-                    />
-                  </div>}
+                  <div className="intercept-pair">
+                    {current.phase === 'response' && <InterceptPacket text={renderRequest(current)} query={requestQuery} onQuery={setRequestQuery}
+                      label={t('detail.request')} readOnly onChange={() => {}} />}
+                    {pluginView ? <div className="intercept-editor-shell">
+                      <PluginMessageView key={`${pluginView.id}:${currentKey}:${stage}`} view={pluginView}
+                        message={{ side: current.phase, location: 'intercept', raw: shown, flow_id: current.id }}
+                        onChange={stage === 'modified' ? changeDraft : undefined} className="intercept-editor mono" />
+                    </div> : <InterceptPacket text={shown} displayLabel={t(current.phase === 'response' ? 'detail.response' : 'detail.request')} onChange={changeDraft} editorRef={editorRef}
+                      historyKey={`${currentKey}:${stage}`} readOnly={stage !== 'modified'} label={t('intercept.editor')}
+                      query={current.phase === 'request' ? requestQuery : responseQuery}
+                      onQuery={current.phase === 'request' ? setRequestQuery : setResponseQuery} onContextMenu={openCurrentMenu} />}
+                    {current.phase === 'request' && <div className="intercept-idle muted">{t('intercept.responsePending')}</div>}
+                  </div>
                 </>
               ) : (
                 <div className="intercept-idle muted">{t('intercept.noFilterMatches')}</div>

@@ -227,7 +227,7 @@ describe('ProxyTab', () => {
   it('loads existing history from REST on mount', async () => {
     render(<ProxyTab />);
     expect(await screen.findByText('seeded.test')).toBeTruthy();
-    expect(screen.getByText('/seeded')).toBeTruthy();
+    expect(within(document.querySelector('.flow-table') as HTMLElement).getByText('/seeded')).toBeTruthy();
     expect(screen.getByText('41')).toBeTruthy();
   });
 
@@ -282,7 +282,7 @@ describe('ProxyTab', () => {
       has_more: false,
     }));
     render(<ProxyTab />);
-    const row = async (path: string) => (await screen.findByText(path)).closest('tr')!;
+    const row = async (path: string) => (await within(document.querySelector('.flow-table') as HTMLElement).findByText(path)).closest('tr')!;
 
     await user.click(await row('/one'));
     fireEvent.click(await row('/three'), { shiftKey: true });
@@ -415,7 +415,7 @@ describe('ProxyTab', () => {
     await user.type(search, 'seeded');
     await waitFor(() => expect(document.querySelector('.flow-table td mark')?.textContent).toBe('seeded'));
     await user.click(document.querySelector('.flow-table tbody tr')!);
-    await waitFor(() => expect(document.querySelector('.detail-half .headers mark')?.textContent).toBe('seeded'));
+    await waitFor(() => expect(document.querySelector('.detail-half .raw-view mark')?.textContent).toBe('seeded'));
   });
 
   it('shows search progress over the history list while a full-text search is pending', async () => {
@@ -1070,11 +1070,11 @@ describe('ProxyTab', () => {
     render(<ProxyTab />);
     await user.click(await screen.findByText('/seeded'));
 
-    expect(await screen.findByText('<redacted>')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.detail-half .raw-view')?.textContent).toContain('<redacted>'));
     await waitFor(() => expect(
-      document.querySelectorAll('.detail-half pre.body')[1]?.textContent,
-    ).toBe('<h1>hello lanius</h1>'));
-    expect(document.querySelectorAll('.detail-half')[1]?.querySelector('pre.body .hljs-name')?.textContent).toBe('h1');
+      document.querySelectorAll('.detail-half .raw-view')[1]?.textContent,
+    ).toContain('<h1>hello lanius</h1>'));
+    expect(document.querySelectorAll('.detail-half')[1]?.querySelector('.raw-view .hljs-name')?.textContent).toBe('h1');
   });
 
   it('pauses live updates when requested', async () => {
@@ -1182,7 +1182,7 @@ describe('ProxyTab', () => {
     await screen.findByText('/seeded');
     await user.click(screen.getByRole('button', { name: t('proxy.olderHistory') }));
     await user.click(await screen.findByText('/old'));
-    await screen.findByText('<redacted>');
+    await waitFor(() => expect(document.querySelector('.detail-half .raw-view')?.textContent).toContain('<redacted>'));
     const previousCalls = calls.length;
     importedHistory = true;
     MockSocket.instances[0].emit('project.imported', { flows: 1, scope: 0, workspace: 0 });
@@ -1209,12 +1209,12 @@ describe('selection across tabs', () => {
     const user = userEvent.setup();
     const view = render(<ProxyTab />);
     await user.click(await screen.findByText('/seeded'));
-    await screen.findByText('<redacted>');
+    await waitFor(() => expect(document.querySelector('.detail-half .raw-view')?.textContent).toContain('<redacted>'));
 
     view.unmount();
     render(<ProxyTab />);
 
-    expect(await screen.findByText('<redacted>')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.detail-half .raw-view')?.textContent).toContain('<redacted>'));
   });
 
   it('forgets the selection when the history is cleared', async () => {
@@ -1222,7 +1222,7 @@ describe('selection across tabs', () => {
     const user = userEvent.setup();
     render(<ProxyTab />);
     await user.click(await screen.findByText('/seeded'));
-    await screen.findByText('<redacted>');
+    await waitFor(() => expect(document.querySelector('.detail-half .raw-view')?.textContent).toContain('<redacted>'));
 
     await user.click(screen.getByRole('button', { name: t('common.clear') }));
     const dialog = screen.getByRole('dialog', { name: t('proxy.clearConfirmTitle') });
@@ -1244,7 +1244,7 @@ describe('selection across tabs', () => {
     expect(within(dialog).getByText(t('proxy.clearConfirmMessage'))).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: t('common.cancel') }));
 
-    expect(screen.getByText('/seeded')).toBeTruthy();
+    expect(within(document.querySelector('.flow-table') as HTMLElement).getByText('/seeded')).toBeTruthy();
     expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('/api/flows'))).toBe(false);
   });
 
@@ -1259,7 +1259,7 @@ describe('selection across tabs', () => {
       .getByRole('button', { name: t('common.clear') }));
 
     expect(await screen.findByText(t('proxy.clearFailed', { message: 'clear failed' }))).toBeTruthy();
-    expect(screen.getByText('/seeded')).toBeTruthy();
+    expect(within(document.querySelector('.flow-table') as HTMLElement).getByText('/seeded')).toBeTruthy();
   });
 
   it('shows progress and waits for the clear response before the success toast', async () => {
@@ -1390,6 +1390,6 @@ describe('deleting from the history', () => {
     await user.click(screen.getByRole('menuitem', { name: t('menu.deleteFlow') }));
     await user.click(screen.getByRole('button', { name: t('common.cancel') }));
     expect(calls.some((c) => c.url.endsWith('/api/flows/delete'))).toBe(false);
-    expect(screen.getByText('/seeded')).toBeTruthy();
+    expect(within(document.querySelector('.flow-table') as HTMLElement).getByText('/seeded')).toBeTruthy();
   });
 });

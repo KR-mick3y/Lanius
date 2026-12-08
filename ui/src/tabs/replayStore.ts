@@ -130,7 +130,7 @@ export function moveReplayTab(
 }
 
 /** Editing a sent pair starts a draft; the recorded request stays immutable. */
-export function editReplayTab(id: string, patch: Partial<Pick<ReplayTab, 'url' | 'text' | 'httpMode'>>): void {
+export function editReplayTab(id: string, patch: Partial<Pick<ReplayTab, 'url' | 'text' | 'httpMode' | 'autoContentLength'>>): void {
   tabs = tabs.map((tab) => {
     if (tab.id !== id) return tab;
     const edited = { ...tab, ...patch, historyIndex: null };
@@ -158,7 +158,7 @@ export function stepReplayHistory(id: string, step: -1 | 1): void {
 /** Record the exact request and its outcome, even if the editor changed in flight. */
 export function finishReplaySend(
   id: string,
-  request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode'>,
+  request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpMode' | 'autoContentLength'>,
   startedIndex: number | null,
   response: ReplayResponse | null,
   error: Message | null,

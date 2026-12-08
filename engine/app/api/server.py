@@ -152,6 +152,7 @@ class HttpProtocolPatch(BaseModel):
 
 
 class ReplayRequest(BaseModel):
+    auto_content_length: bool = True
     url: str
     method: str = "GET"
     headers: list[list[str]] = []
@@ -310,6 +311,8 @@ class CaptureRestriction(BaseModel):
 
 
 class FuzzRunBody(BaseModel):
+    auto_content_length: bool = True
+    use_host_header: bool = False
     http_mode: HttpMode | None = None
     url: str
     template: str
@@ -346,6 +349,10 @@ class PositionsBody(BaseModel):
 class ChainStepBody(BaseModel):
     codec: str
     direction: str = "decode"
+
+
+class RevealHiddenBody(BaseModel):
+    enabled: bool
 
 
 class HashIdentifyBody(BaseModel):
@@ -922,6 +929,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.reload_route_settings()
         scope = await asyncio.to_thread(engine.scope.reload)
         engine.match_replace.reload()
+        engine.reveal_hidden.reload()
         engine.scanner.reload()
         await egress_ip.reload()
         await _apply_lockdown_to_plugins(lockdown.enabled)
@@ -2442,6 +2450,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def replay_send(req: ReplayRequest, request: Request) -> dict[str, Any]:
         try:
             flow = build_flow(
+                auto_content_length=req.auto_content_length,
                 url=req.url,
                 method=req.method,
                 headers=[list(h) for h in req.headers],
@@ -2726,6 +2735,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     mode=body.mode,  # type: ignore[arg-type]
                     payload_sets=_resolve_payload_sets(body),
                     speed=_speed(body),
+                    auto_content_length=body.auto_content_length,
+                    use_host_header=body.use_host_header,
                     http_mode=body.http_mode,
                 )
         except FuzzerError as exc:
@@ -2832,6 +2843,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return (await engine.fuzzer.stop(run_id)).summary()
         except FuzzerError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/reveal-hidden")
+    async def reveal_hidden_get() -> dict[str, bool]:
+        return {"enabled": engine.reveal_hidden.enabled}
+
+    @app.put("/api/reveal-hidden")
+    async def reveal_hidden_put(body: RevealHiddenBody) -> dict[str, bool]:
+        from ..addons.reveal_hidden import SETTING
+        await asyncio.to_thread(store.set_setting, SETTING, 'true' if body.enabled else 'false')
+        engine.reveal_hidden.enabled = body.enabled
+        return {"enabled": body.enabled}
 
     @app.post("/api/hash/identify")
     async def hash_identify(body: HashIdentifyBody) -> dict[str, Any]:

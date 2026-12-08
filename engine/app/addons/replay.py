@@ -85,6 +85,7 @@ def build_flow(
     body: str | bytes = "",
     http_version: str = "HTTP/1.1",
     encode_content_body: bool = True,
+    auto_content_length: bool = True,
 ) -> http.HTTPFlow:
     """Build a replay from editor text or the exact captured wire bytes."""
     if http_version not in ("HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3", "HTTP/3.0"):
@@ -110,7 +111,7 @@ def build_flow(
     flow.request = http.Request.make(method.upper(), url, body_bytes)
     flow.request.path = path
     flow.request.http_version = {"HTTP/2": "HTTP/2.0", "HTTP/3.0": "HTTP/3"}.get(http_version, http_version)
-    if headers:
+    if headers is not None:
         # The editor's headers are authoritative (an explicit Host must win
         # over the one derived from the URL).
         flow.request.headers.clear()
@@ -124,9 +125,11 @@ def build_flow(
     # none of it. Re-derive it from the bytes actually being sent, which is
     # also what keeps it right after the body was edited or re-encoded.
     raw = flow.request.raw_content or b""
-    if raw:
+    if auto_content_length:
+        flow.request.headers.pop("transfer-encoding", None)
+    if auto_content_length and raw:
         flow.request.headers["content-length"] = str(len(raw))
-    elif "content-length" in flow.request.headers:
+    elif auto_content_length and "content-length" in flow.request.headers:
         flow.request.headers["content-length"] = "0"
     return flow
 

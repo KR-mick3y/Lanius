@@ -29,6 +29,7 @@ function load(key: string, fallback: number): number {
 
 export function Split({
   direction,
+  label,
   storageKey,
   initial = 0.5,
   first,
@@ -37,6 +38,7 @@ export function Split({
   secondHidden = false,
 }: {
   direction: 'horizontal' | 'vertical';
+  label?: string;
   /** Where to remember the position. */
   storageKey: string;
   initial?: number;
@@ -119,6 +121,7 @@ export function Split({
       {!secondHidden && <div
         className={dragging ? 'split-handle dragging' : 'split-handle'}
         role="separator"
+        aria-label={label}
         tabIndex={0}
         aria-orientation={isRow ? 'vertical' : 'horizontal'}
         aria-valuenow={Math.round(fraction * 100)}
