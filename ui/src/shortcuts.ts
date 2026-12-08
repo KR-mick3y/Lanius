@@ -87,14 +87,14 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     category: 'general',
     label: 'shortcuts.toggleIntercept',
     description: 'shortcuts.toggleInterceptHelp',
-    defaults: { mac: shortcut('KeyT', { ctrl: true }), windows: shortcut('KeyT', { ctrl: true }), linux: shortcut('KeyT', { ctrl: true }) },
+    defaults: defaultFor('KeyT'),
   },
   {
     id: 'intercept.forward',
     category: 'general',
     label: 'shortcuts.forwardIntercept',
     description: 'shortcuts.forwardInterceptHelp',
-    defaults: { mac: shortcut('KeyF', { ctrl: true }), windows: shortcut('KeyF', { ctrl: true }), linux: shortcut('KeyF', { ctrl: true }) },
+    defaults: defaultFor('KeyF'),
   },
   {
     id: 'intercept.drop',

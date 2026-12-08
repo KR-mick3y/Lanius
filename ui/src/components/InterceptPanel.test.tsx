@@ -645,11 +645,11 @@ describe('InterceptPanel', () => {
   });
 });
 
-it('uses literal Ctrl+T and Ctrl+F and forwards only one held packet', async () => {
+it('uses the configured toggle and forward bindings for one held packet', async () => {
   const onToggle = vi.fn();
   render(<InterceptPanel rules={rules} paused={[pausedFlow, { ...pausedFlow, id: 'p2' }]} onToggle={onToggle} onResolved={() => {}} />);
-  fireEvent.keyDown(window, { key: 't', code: 'KeyT', ctrlKey: true });
+  fireShortcut('intercept.toggle');
   expect(onToggle).toHaveBeenCalledWith({ enabled: false });
-  fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
+  fireShortcut('intercept.forward');
   await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/forward'))).toHaveLength(1));
 });

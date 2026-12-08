@@ -200,6 +200,6 @@ have permission is your responsibility.
 </div>
 
 Replay offers numbered tabs and named, coloured, collapsible groups. Decoder
-includes local hashID-based hash identification. Ctrl+T toggles HTTP Intercept
-and Ctrl+F forwards one held packet. Replay and Fuzzer request menus support
+includes local hashID-based hash identification. Cmd+T/Cmd+F on macOS (Ctrl+T/Ctrl+F on Windows/Linux) toggle HTTP Intercept
+and forward one held packet. Replay and Fuzzer request menus support
 GET/POST form conversion.

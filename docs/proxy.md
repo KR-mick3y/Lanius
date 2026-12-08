@@ -128,7 +128,7 @@ remain unchanged; syntax highlighting does not modify the transmitted body.
 
 ## Intercept shortcuts
 
-Ctrl+T toggles HTTP Intercept; Ctrl+F forwards one selected held packet (or the
-first queued packet), preserving its edited draft. These defaults use Control
-on macOS too, and can be changed in Settings. The shortcuts also work from other
+Cmd+T on macOS (Ctrl+T on Windows/Linux) toggles HTTP Intercept. Cmd+F on macOS
+(Ctrl+F on Windows/Linux) forwards one selected held packet (or the
+first queued packet), preserving its edited draft. These defaults can be changed in Settings. The shortcuts also work from other
 workspace tabs; they do not forward the entire queue.
