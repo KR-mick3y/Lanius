@@ -1,3 +1,5 @@
+import { htmlDisplayFields } from './embeddedHtml';
+import { HtmlFieldSelect } from './HtmlFieldSelect';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { getFlow, getFlowBodyPreview, getReplayRequest } from '../api/client';
@@ -221,7 +223,11 @@ function Half({
   const inputRef = useRef<HTMLInputElement>(null);
   const query = findOpen ? findQuery : searchQuery;
   const pluginView = findPluginView(pluginViews, view);
-  const formatted = useMemo(() => view === 'parsed' ? formatBody(body, bodyView) : '', [body, bodyView, view]);
+  const htmlFields = useMemo(() => side === 'response' && !bodyTruncated ? htmlDisplayFields(body) : [], [body, side, bodyTruncated]);
+  const [htmlChoice, setHtmlChoice] = useState<{ body: string; path: string } | null>(null);
+  const htmlPath = htmlChoice?.body === body ? htmlChoice.path : htmlFields[0]?.path ?? '';
+  const htmlField = htmlFields.find((field) => field.path === htmlPath);
+  const formatted = useMemo(() => view === 'parsed' ? htmlField?.text ?? formatBody(body, bodyView) : '', [body, bodyView, view, htmlField]);
   const formattedBody = formatted || t('common.empty');
   const reformattable = useMemo(() => view === 'parsed' && canReformat(body), [body, view]);
   const headerMatches = view === 'parsed'
@@ -394,7 +400,7 @@ function Half({
             <HeaderList headers={headers} t={t} query={query} activeIndex={selectedIndex} />
             <h4>
               {t('detail.body')}
-              {reformattable && (
+              {reformattable && !htmlField && (
                 // Only when laying it out would change something: a
                 // control that does nothing is worse than none.
                 <button
@@ -406,9 +412,11 @@ function Half({
                 </button>
               )}
             </h4>
+            {htmlFields.length > 0 && <HtmlFieldSelect fields={htmlFields} value={htmlPath}
+              onChange={(path) => { setHtmlChoice({ body, path }); setActiveIndex(0); }} />}
             {!bodyOmitted && <HighlightedBody
               text={formattedBody}
-              headers={headers}
+              headers={htmlField ? [["Content-Type", "text/html"]] : headers}
               fallbackMime={fallbackMime}
               responsePath={responsePath}
               query={query}

@@ -1,3 +1,5 @@
+import { htmlDisplayFields } from './embeddedHtml';
+import { HtmlFieldSelect } from './HtmlFieldSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { getResponsePreview } from '../api/client';
@@ -97,6 +99,20 @@ function PdfPreview({ data }: { data: string }) {
   }, [data]);
 
   return <div className="response-preview-pdf"><iframe ref={frame} title={t('detail.preview.pdfTitle')} /><a ref={download} download="response.pdf">{t('detail.preview.downloadPdf')}</a></div>;
+}
+
+function EmbeddedPreview({ preview, query, activeIndex, onMatchCount }: {
+  preview: PreviewData; query: string; activeIndex: number | null; onMatchCount: (count: number) => void;
+}) {
+  const fields = useMemo(() => preview.kind === 'text' ? htmlDisplayFields(preview.text) : [], [preview]);
+  const [choice, setChoice] = useState<{ preview: PreviewData; path: string } | null>(null);
+  const path = choice?.preview === preview ? choice.path : fields[0]?.path ?? '';
+  const field = fields.find((item) => item.path === path);
+  const shown = useMemo<PreviewData>(() => field ? { kind: 'html', text: field.text } : preview, [field, preview]);
+  return <>{fields.length > 0 && <HtmlFieldSelect fields={fields} value={path}
+    onChange={(path) => setChoice({ preview, path })} />}
+    <PreviewContent preview={shown} query={query} activeIndex={activeIndex} onMatchCount={onMatchCount} />
+  </>;
 }
 
 function PreviewContent({ preview, query, activeIndex, onMatchCount }: {
@@ -205,5 +221,5 @@ export function ResponsePreview({ flowId, charset, repairMojibake = false, query
   if (result?.flowId !== flowId || result.charset !== (charset ?? null) || result.repairMojibake !== repairMojibake) return <LoadingPane label={t('detail.preview.loading')} />;
   if (result.error) return <p className="banner error">{t('detail.preview.failed', { message: result.error })}</p>;
   if (!result.preview) return <LoadingPane label={t('detail.preview.loading')} />;
-  return <div className="response-preview" onKeyDown={selectAllText}><PreviewContent preview={result.preview} query={query} activeIndex={activeIndex} onMatchCount={onMatchCount} /></div>;
+  return <div className="response-preview" onKeyDown={selectAllText}><EmbeddedPreview preview={result.preview} query={query} activeIndex={activeIndex} onMatchCount={onMatchCount} /></div>;
 }

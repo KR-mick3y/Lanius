@@ -1,3 +1,7 @@
+import { Fragment } from 'react';
+import { ReplayGroups, replayGroups } from '../components/ReplayGroups';
+import { updateReplayGroup } from './replayStore';
+import { changeRequestMethod } from '../components/changeRequestMethod';
 import { HttpModeSelect } from '../components/HttpModeSelect';
 import { useEffect, useRef, useState } from 'react';
 
@@ -213,6 +217,11 @@ export function ReplayTabView() {
 
   const editorMenu = useEditorMenu(
     [
+      ...(['GET', 'POST'] as const).map((method) => ({
+        label: t('editor.changeMethod', { method }),
+        disabled: changeRequestMethod(active?.text ?? '', method) === (active?.text ?? ''),
+        onSelect: (_selection: string, editor: HTMLTextAreaElement) => { if (active) editReplayTab(active.id, { text: changeRequestMethod(editor.value, method) }); },
+      })),
       // An explicit action rather than a view toggle: this rewrites the
       // request you are editing, so it has to be something you asked
       // for and can undo, not a display mode you might not notice.
@@ -469,8 +478,14 @@ export function ReplayTabView() {
 
   return (
     <div className="replay-tab">
+      <ReplayGroups tabs={tabs} active={active} />
       <div className="subtabs replay-tabs">
-        {tabs.map((tab) => (
+        {[null, ...replayGroups(tabs)].map((group) => <Fragment key={group?.id ?? 'ungrouped'}>
+          {group && <button style={{ borderBottom: `3px solid ${group.color}` }} aria-expanded={!group.collapsed}
+            onClick={() => updateReplayGroup(group.id, { collapsed: !group.collapsed })}>
+            {group.collapsed ? '▸' : '▾'} {group.name} ({tabs.filter((tab) => tab.group?.id === group.id).length})
+          </button>}
+        {tabs.filter((tab) => (tab.group?.id ?? null) === (group?.id ?? null) && !group?.collapsed).map((tab) => (
           <div
             key={tab.id}
             className={[
@@ -508,6 +523,7 @@ export function ReplayTabView() {
             </button>
           </div>
         ))}
+        </Fragment>)}
         <button
           className="new-tab"
           onClick={createTab}
@@ -526,6 +542,11 @@ export function ReplayTabView() {
                     ? (kind, target) => void addRequestScopeRule(menuUrl, kind, target)
                     : undefined,
                   after: [
+                    { label: t('replay.group'), items: [
+                      { label: t('replay.ungrouped'), onSelect: () => updateTab(menu.target!, { group: null }) },
+                      ...replayGroups(tabs).map((group) => ({ label: group.name, onSelect: () => updateTab(menu.target!, { group }) })),
+                      { label: t('replay.newGroup'), onSelect: () => updateTab(menu.target!, { group: { id: crypto.randomUUID(), name: t('replay.newGroup'), color: '#648dcc', collapsed: false } }) },
+                    ] },
                     {
                       label: t('menu.duplicate'),
                       separator: true,

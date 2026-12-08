@@ -570,7 +570,7 @@ describe('ReplayTab', () => {
     // wait on the DOM, not the store, so React effects have flushed
     await waitFor(() => expect(editor()?.value).toContain('/second'));
     expect(getTabs()).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'GET /hello' }));
+    await user.click(screen.getByRole('button', { name: '1' }));
     expect(editor().value).toContain('/hello');
   });
 
@@ -581,8 +581,8 @@ describe('ReplayTab', () => {
     render(<ReplayTabView />);
     await waitFor(() => expect(editor().value).toContain('/third'));
 
-    const source = screen.getByRole('button', { name: 'GET /third' });
-    const target = screen.getByRole('button', { name: 'GET /hello' })
+    const source = screen.getByRole('button', { name: '3' });
+    const target = screen.getByRole('button', { name: '1' })
       .closest<HTMLDivElement>('.replay-tab-choice')!;
     const transfer = {
       dropEffect: 'none',
@@ -598,13 +598,13 @@ describe('ReplayTab', () => {
     fireEvent.drop(target, { dataTransfer: transfer, clientX: 10 });
 
     await waitFor(() => expect(getTabs().map((tab) => tab.title)).toEqual([
-      'GET /hello',
-      'GET /third',
-      'GET /second',
+      '1',
+      '3',
+      '2',
     ]));
     expect(editor().value).toContain('/third');
     expect(document.querySelector('.replay-tab-choice.active .tab-title')?.textContent)
-      .toBe('GET /third');
+      .toBe('3');
   });
 
   it('renames a request tab by double-clicking its title', async () => {
@@ -612,9 +612,9 @@ describe('ReplayTab', () => {
     sendToReplay(flow);
     render(<ReplayTabView />);
 
-    await user.dblClick(screen.getByText('GET /hello'));
+    await user.dblClick(screen.getByText('1'));
     const name = screen.getByRole('textbox', {
-      name: t('common.renameTab', { title: 'GET /hello' }),
+      name: t('common.renameTab', { title: '1' }),
     });
     await user.clear(name);
     await user.type(name, 'Login probe{Enter}');
@@ -631,14 +631,14 @@ describe('ReplayTab', () => {
     sendToReplay({ ...flow, id: 'f2', path: '/older' });
     await waitFor(() => expect(editor().value).toContain('/older'));
 
-    await user.click(screen.getByText('GET /hello').closest('button')!);
+    await user.click(screen.getByText('1').closest('button')!);
     expect(editor().value).toContain('/hello');
 
     rerender(view(false));
     sendToReplay({ ...flow, id: 'f3', path: '/newest' });
     rerender(view(true));
     await waitFor(() => expect(editor().value).toContain('/newest'));
-    expect(document.querySelector('.replay-tabs button.active .tab-title')?.textContent).toBe('GET /newest');
+    expect(document.querySelector('.replay-tabs button.active .tab-title')?.textContent).toBe('3');
   });
 
   it('exports the request and imports it into a new tab from the clipboard', async () => {
@@ -659,7 +659,7 @@ describe('ReplayTab', () => {
     expect(imported.id).not.toBe(original.id);
     expect(imported.url).toBe(original.url);
     expect(imported.text).toBe(original.text);
-    expect(imported.title).toBe(original.title);
+    expect(imported.title).toBe('2');
     expect(imported.history).toEqual([]);
     expect(sent).toHaveLength(0);
     expect(await screen.findByText(t('replay.imported'))).toBeTruthy();
@@ -735,7 +735,7 @@ describe('ReplayTab', () => {
     sendToReplay({ ...flow, id: 'f2', path: '/second' });
     await waitFor(() => expect(editor().value).toContain('/second'));
 
-    fireEvent.contextMenu(screen.getByText('GET /hello').closest('button')!);
+    fireEvent.contextMenu(screen.getByText('1').closest('button')!);
     await user.click(screen.getByRole('menuitem', { name: t('menu.copyUrl') }));
     expect(await navigator.clipboard.readText()).toBe('http://echo.test/hello');
     expect(editor().value).toContain('/second');
@@ -746,7 +746,7 @@ describe('ReplayTab', () => {
     render(<ReplayTabView />);
     sendToReplay(flow);
     await waitFor(() => expect(editor()).toBeTruthy());
-    await user.click(screen.getByLabelText(t('replay.closeTab', { title: 'GET /hello' })));
+    await user.click(screen.getByLabelText(t('replay.closeTab', { title: '1' })));
     await waitFor(() => expect(getTabs()).toHaveLength(0));
   });
 
@@ -758,9 +758,9 @@ describe('ReplayTab', () => {
     await user.click(screen.getByRole('button', { name: t('replay.send') }));
     await waitFor(() => expect(getTabs()[0].history).toHaveLength(1));
 
-    await user.click(screen.getByLabelText(t('replay.closeTab', { title: 'GET /hello' })));
+    await user.click(screen.getByLabelText(t('replay.closeTab', { title: '1' })));
     await waitFor(() => expect(getTabs()).toHaveLength(0));
-    await user.click(screen.getByRole('button', { name: t('replay.tabClosedUndo', { title: 'GET /hello' }) }));
+    await user.click(screen.getByRole('button', { name: t('replay.tabClosedUndo', { title: '1' }) }));
 
     expect(getTabs()).toHaveLength(1);
     expect(getTabs()[0].history).toHaveLength(1);
@@ -820,4 +820,30 @@ it('sends and saves the selected HTTP mode with each Replay exchange', async () 
   fireEvent.change(screen.getByRole('combobox', { name: t('httpProtocol.section') }), { target: { value: 'http2' } });
   fireEvent.click(screen.getByRole('button', { name: t('replay.previousHistory') }));
   expect((screen.getByRole('combobox', { name: t('httpProtocol.section') }) as HTMLSelectElement).value).toBe('http1.0');
+});
+
+it('names, colours and collapses a Replay group without losing its request', async () => {
+  render(<ReplayTabView />);
+  sendToReplay(flow);
+  await waitFor(() => expect(editor()).toBeTruthy());
+  fireEvent.click(screen.getByText(t('replay.newGroup')));
+  fireEvent.change(screen.getByLabelText(t('replay.groupName')), { target: { value: 'Login checks' } });
+  fireEvent.change(screen.getByLabelText(t('replay.groupColor')), { target: { value: '#ff0000' } });
+  const button = screen.getByRole('button', { name: /Login checks \(1\)/ });
+  fireEvent.click(button);
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  expect(document.querySelectorAll('.replay-tab-choice')).toHaveLength(0);
+  expect(getTabs()[0].group).toMatchObject({ name: 'Login checks', color: '#ff0000', collapsed: true });
+  fireEvent.click(button);
+  expect(document.querySelectorAll('.replay-tab-choice')).toHaveLength(1);
+});
+
+it('changes GET to POST through the request context menu', async () => {
+  render(<ReplayTabView />);
+  sendToReplay({ ...flow, query: 'data=123' });
+  await waitFor(() => expect(editor()).toBeTruthy());
+  fireEvent.contextMenu(editor());
+  fireEvent.click(screen.getByText(t('editor.changeMethod', { method: 'POST' })));
+  expect(editor().value).toContain('POST /hello HTTP/1.1');
+  expect(editor().value.endsWith('data=123')).toBe(true);
 });

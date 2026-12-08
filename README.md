@@ -26,6 +26,14 @@ interception, HTTP/2 and WebSocket handling are battle tested. Its desktop
 interface adds project-based capture, live editing, request replay, payload
 fuzzing, encoding and decoding, diffs, plugins, and native MCP tools.
 
+JSON responses containing HTML are combined into readable HTML source or rendered
+in Preview, with individual fields and the original JSON still available.
+Form body parameter keys and values use distinct colours across request views. See the
+[History guide](docs/proxy.md#html-inside-json-responses).
+
+Fuzzer supports millisecond request delays and sequential all-combination runs;
+see the [Fuzzer guide](docs/fuzzer.md#request-delay-and-all-combinations).
+
 ## Showcase
 
 From first capture to focused testing, Lanius keeps the whole workflow in one
@@ -190,3 +198,8 @@ have permission is your responsibility.
 <br>
 <img src="docs/icons/lanius_mascot_avatar.png" alt="" width="72">
 </div>
+
+Replay offers numbered tabs and named, coloured, collapsible groups. Decoder
+includes local hashID-based hash identification. Ctrl+T toggles HTTP Intercept
+and Ctrl+F forwards one held packet. Replay and Fuzzer request menus support
+GET/POST form conversion.

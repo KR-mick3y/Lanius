@@ -30,6 +30,7 @@ function escapeHtml(text: string): string {
 
 function highlightedHtml(text: string, language: SyntaxLanguage | null): string {
   if (!language || !text || text.length > HIGHLIGHT_LIMIT) return escapeHtml(text);
+  if (language === 'form') return parameterHtml(text);
   // highlight() escapes source markup before adding its own token spans.
   return hljs.highlight(text, { language, ignoreIllegals: true }).value;
 }
@@ -54,6 +55,17 @@ function withLineEndings(html: string, show: boolean, normalize = false): string
  * readable. This deliberately works on the encoded target: decoding it here
  * could make an escaped `&` or `=` look like a separator when it is not one.
  */
+function parameterHtml(text: string): string {
+  return text.split(/(&)/).map((part) => {
+    if (part === '&') return '&amp;';
+    const equals = part.indexOf('=');
+    const key = equals < 0 ? part : part.slice(0, equals);
+    const value = equals < 0 ? null : part.slice(equals + 1);
+    return `${key ? `<span class="hljs-attr">${escapeHtml(key)}</span>` : ''}`
+      + `${value === null ? '' : `=${value ? `<span class="hljs-string">${escapeHtml(value)}</span>` : ''}`}`;
+  }).join('');
+}
+
 function requestTargetHtml(target: string): string {
   const question = target.indexOf('?');
   if (question < 0) return `<span class="hljs-link">${escapeHtml(target)}</span>`;
@@ -63,14 +75,7 @@ function requestTargetHtml(target: string): string {
   const hash = afterQuestion.indexOf('#');
   const query = hash < 0 ? afterQuestion : afterQuestion.slice(0, hash);
   const fragment = hash < 0 ? '' : afterQuestion.slice(hash);
-  const params = query.split(/(&)/).map((part) => {
-    if (part === '&') return '&amp;';
-    const equals = part.indexOf('=');
-    const key = equals < 0 ? part : part.slice(0, equals);
-    const value = equals < 0 ? null : part.slice(equals + 1);
-    return `${key ? `<span class="hljs-attr">${escapeHtml(key)}</span>` : ''}`
-      + `${value === null ? '' : `=${value ? `<span class="hljs-string">${escapeHtml(value)}</span>` : ''}`}`;
-  }).join('');
+  const params = parameterHtml(query);
 
   return `<span class="hljs-link">${escapeHtml(path)}</span>?${params}`
     + (fragment ? `<span class="hljs-link">${escapeHtml(fragment)}</span>` : '');

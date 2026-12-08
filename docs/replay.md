@@ -48,3 +48,17 @@ with each draft and sent exchange, including redirect hops. A forced mode takes
 precedence over the request-line version; changing that line alone does not
 force HTTP/2 negotiation. Responses show the protocol used toward the server.
 Forced HTTP/2 requires HTTPS and fails if the server does not negotiate h2.
+
+## Numbered tabs and groups
+
+New requests and duplicates receive sequential numeric titles (1, 2, 3…).
+Double-click a title to rename it. Saved names remain unchanged.
+Use **New group** to group the selected request, then edit the group name and
+colour above the tabs. Use the Group selector or a tab's context menu to move
+requests between groups. Click a group heading to collapse or expand its tabs.
+Group metadata is saved with the project. Removing the last member removes the group.
+
+The request editor's context menu offers **Change method to GET/POST**. For form
+requests, this moves encoded parameters between the query and body and updates
+content headers without decoding percent escapes. Conversion that would discard
+JSON or multipart data is disabled.

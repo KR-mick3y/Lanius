@@ -90,3 +90,28 @@ it('aligns editable line endings with textarea normalisation while labelling the
   expect([...container.querySelectorAll('.code-line-ending')].map((node) => node.getAttribute('data-eol')))
     .toEqual(['\\r\\n', '\\r\\n', '\\r\\n', '\\r', '\\n']);
 });
+
+it('colours form body keys and values without decoding or changing bytes', () => {
+  const body = 'data=123&token=a=b%26c&empty=&data=<img src=x>&flag';
+  const headers: [string, string][] = [['Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8']];
+  const { container } = render(<HighlightedBody text={body} headers={headers} />);
+  expect(container.querySelector('pre')?.textContent).toBe(body);
+  expect([...container.querySelectorAll('.hljs-attr')].map((node) => node.textContent)).toEqual(['data', 'token', 'empty', 'data', 'flag']);
+  expect([...container.querySelectorAll('.hljs-string')].map((node) => node.textContent)).toEqual(['123', 'a=b%26c', '<img src=x>']);
+  expect(container.querySelector('img')).toBeNull();
+});
+
+it('colours form parameters in the shared editable Intercept, Replay and Fuzzer renderer', () => {
+  const headers: [string, string][] = [['Content-Type', 'application/x-www-form-urlencoded']];
+  const text = 'POST / HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\ndata=123&payload={{test}}';
+  const { container } = render(<HighlightedEditor text={text} headers={headers} onChange={() => {}} className="editor" />);
+  expect(container.querySelector('.highlight-editor-overlay')?.textContent).toBe(text.replace(/\r\n/g, '\n'));
+  expect([...container.querySelectorAll('.hljs-attr')].map((node) => node.textContent)).toContain('data');
+  expect([...container.querySelectorAll('.hljs-string')].map((node) => node.textContent)).toContain('123');
+});
+
+it('recognizes unlabelled form bodies but respects explicit content types', () => {
+  expect(bodyLanguage(null, 'data=123&name=abc')).toBe('form');
+  expect(bodyLanguage([['Content-Type', 'application/json']], 'data=123')).toBe('json');
+  expect(bodyLanguage(null, 'ordinary text = sentence')).toBeNull();
+});

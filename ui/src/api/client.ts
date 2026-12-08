@@ -1952,3 +1952,7 @@ export function renamePayloadSet(
     body: JSON.stringify({ name }),
   });
 }
+
+export function identifyHash(value: string): Promise<{ candidates: { name: string; hashcat: number | null; john: string | null; extended: boolean }[] }> {
+  return request('/api/hash/identify', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ value }) });
+}

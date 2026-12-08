@@ -7939,3 +7939,6 @@ pre.response-preview-text {
   white-space: pre-wrap; word-break: break-word; font-size: var(--font-size-mono);
 }
 .error-fallback { max-width: 720px; margin: 48px auto; padding: 0 24px; }
+
+.replay-group-controls { display: flex; align-items: center; gap: 8px; padding: 6px 10px; flex-wrap: wrap; }
+.replay-group-controls input[type="color"] { width: 36px; height: 26px; padding: 2px; }

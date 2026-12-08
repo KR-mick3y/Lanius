@@ -1,3 +1,7 @@
+import { cacheInterceptDrafts } from '../interceptShortcuts';
+import { editsFromText } from './interceptModel';
+import { forwardFlow } from '../api/client';
+import { useShortcuts } from '../useShortcut';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -126,6 +130,7 @@ export function ProxyTab({ methodFilterRequest }: { methodFilterRequest?: { meth
   // here so returning to a held message does not discard its draft.
   const [interceptDrafts, setInterceptDrafts] = useState<Record<string, string>>({});
   const [interceptSelectedId, setInterceptSelectedId] = useState<string | null>(null);
+  useEffect(() => { cacheInterceptDrafts(interceptDrafts, interceptSelectedId); }, [interceptDrafts, interceptSelectedId]);
 
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
@@ -485,6 +490,24 @@ export function ProxyTab({ methodFilterRequest }: { methodFilterRequest?: { meth
     },
     [],
   );
+
+  const forwardingShortcut = useRef(false);
+  useShortcuts({ 'intercept.forward': () => {
+    const held = queue.find((item) => item.id === interceptSelectedId) ?? queue[0];
+    if (!held || forwardingShortcut.current) return;
+    forwardingShortcut.current = true;
+    void (async () => {
+      try {
+        const key = `${held.id}:${held.phase}`;
+        const draft = interceptDrafts[key];
+        await forwardFlow(held.id, draft === undefined ? {} : editsFromText(held.phase, draft));
+        setQueue((prev) => prev.filter((item) => item.id !== held.id));
+        setInterceptDrafts((prev) => { const next = { ...prev }; delete next[key]; return next; });
+      } catch (error) { setError(msg('proxy.interceptToggleFailed', { message: String(error) })); }
+      finally { forwardingShortcut.current = false; }
+    })();
+  } }, view !== 'intercept' && queue.length > 0);
+  useShortcuts({ 'intercept.toggle': () => { void onToggleIntercept({ enabled: !rules.enabled }); setView('intercept'); } }, view !== 'intercept');
 
   const onResolved = useCallback((id: string) => {
     setQueue((prev) => (id === '*' ? [] : prev.filter((p) => p.id !== id)));

@@ -10,7 +10,7 @@ import { getFuzzerWorkspace, newFuzzerDraft, resetTarget, sendToFuzzer, setFuzze
 import type { RunResult, FlowSummary } from '../api/types';
 import { getTabs, resetTabs } from './replayStore';
 
-let started: { url: string; mode: string; payload_sets: string[][] }[] =
+let started: { url: string; mode: string; payload_sets: string[][]; delay: number; concurrency: number }[] =
   [];
 let results: RunResult[] = [];
 let status = 'completed';
@@ -625,4 +625,16 @@ it('persists the HTTP mode in the Fuzzer draft and sends it in the run configura
   fireEvent.click(screen.getByRole('button', { name: t('fuzzer.start') }));
   await waitFor(() => expect(started).toHaveLength(1));
   expect(started[0]).toMatchObject({ http_mode: 'http2' });
+});
+
+it('sends 100 ms as 0.1 seconds and runs all combinations sequentially by default', async () => {
+  render(<FuzzerTab />);
+  fireEvent.change(templateBox(), { target: { value: 'GET /?first={{x}}&second={{y}} HTTP/1.1\r\nHost: app.test\r\n\r\n' } });
+  fireEvent.change(screen.getByLabelText(t('fuzzer.mode')), { target: { value: 'cartesian' } });
+  fireEvent.change(await screen.findByLabelText(t('fuzzer.payloadSet', { index: 1 })), { target: { value: 'a\nb\nc' } });
+  fireEvent.change(await screen.findByLabelText(t('fuzzer.payloadSet', { index: 2 })), { target: { value: '1\n2\n3' } });
+  fireEvent.change(screen.getByLabelText(t('fuzzer.delay')), { target: { value: '100' } });
+  expect((screen.getByLabelText(t('fuzzer.concurrency')) as HTMLInputElement).value).toBe('1');
+  await userEvent.click(screen.getByRole('button', { name: t('fuzzer.start') }));
+  await waitFor(() => expect(started[0]).toMatchObject({ mode: 'cartesian', delay: 0.1, concurrency: 1, payload_sets: [['a', 'b', 'c'], ['1', '2', '3']] }));
 });

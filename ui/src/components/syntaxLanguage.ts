@@ -1,6 +1,6 @@
 import { isFormattable } from './bodyFormat';
 
-export type SyntaxLanguage = 'css' | 'javascript' | 'json' | 'xml';
+export type SyntaxLanguage = 'css' | 'javascript' | 'json' | 'xml' | 'form';
 export type SyntaxHeaders = [string, string][] | null;
 
 export function messageHeaders(text: string): SyntaxHeaders {
@@ -27,6 +27,7 @@ export function bodyLanguage(
   if (mime === 'text/html' || mime === 'application/xhtml+xml' ||
       mime === 'image/svg+xml' || mime === 'text/xml' ||
       mime === 'application/xml' || mime.endsWith('+xml')) return 'xml';
+  if (mime === 'application/x-www-form-urlencoded') return 'form';
   if (mime === 'text/css') return 'css';
   if (mime === 'application/json' || mime === 'text/json' || mime.endsWith('+json')) return 'json';
   if (/^(?:application|text)\/(?:x-)?(?:java|ecma)script$/.test(mime)) return 'javascript';
@@ -42,5 +43,6 @@ export function bodyLanguage(
 
   if (/^\s*(?:<!doctype\s+html\b|<html\b|<svg\b|<\?xml\b)/i.test(body.slice(0, 256))) return 'xml';
   if (body.length <= HIGHLIGHT_LIMIT && isFormattable(body)) return 'json';
+  if (/^[^\s&=<>]+=[^\r\n]*(?:&[^\s&=<>]+=[^\r\n]*)*$/.test(body)) return 'form';
   return null;
 }

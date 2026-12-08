@@ -22,6 +22,7 @@ type SelectionListener = (id: string | null) => void;
 
 let tabs: ReplayTab[] = [];
 let activeId: string | null = null;
+let nextSequence = 1;
 const listeners = new Set<Listener>();
 const selectionListeners = new Set<SelectionListener>();
 
@@ -60,6 +61,7 @@ export function getTabs(): ReplayTab[] {
 }
 
 export function setTabs(next: ReplayTab[]): void {
+  nextSequence = Math.max(nextSequence, 1, ...next.map((tab) => (tab.sequenceHighWater ?? tab.sequence ?? (/^\d+$/.test(tab.title) ? Number(tab.title) : 0)) + 1));
   // Restored projects may carry an error saved before errors became
   // messages, when the translated sentence was stored directly.
   tabs = withUniqueIds(next.map((tab) => {
@@ -96,7 +98,9 @@ export function setTabs(next: ReplayTab[]): void {
 }
 
 export function addTab(tab: ReplayTab): ReplayTab {
-  tabs = [...tabs, tab];
+  const sequence = nextSequence++;
+  tab = { ...tab, title: String(sequence), sequence, sequenceHighWater: sequence };
+  tabs = [...tabs.map((existing) => ({ ...existing, sequenceHighWater: sequence })), tab];
   activeId = tab.id;
   emit();
   emitSelection();
@@ -249,7 +253,13 @@ export function sendTextToReplay(url: string, text: string, title: string): Repl
 /** Test helper. */
 export function resetTabs(): void {
   tabs = [];
+  nextSequence = 1;
   activeId = null;
   emit();
   emitSelection();
+}
+
+export function updateReplayGroup(id: string, patch: Partial<NonNullable<ReplayTab['group']>>): void {
+  tabs = tabs.map((tab) => tab.group?.id === id ? { ...tab, group: { ...tab.group, ...patch } } : tab);
+  emit();
 }

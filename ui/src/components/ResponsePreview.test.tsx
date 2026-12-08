@@ -121,3 +121,20 @@ it('shows a loading circle and aborts an old preview without displaying its late
   pending.get('/api/flows/old/response-preview')!(response('outdated preview'));
   await waitFor(() => expect(screen.queryByText('outdated preview')).toBeNull());
 });
+
+it('renders HTML fields inside JSON and lets readers return to the original JSON', async () => {
+  const text = JSON.stringify({ data: [{ content: '<h2>First</h2>' }, { content: '<p>Second</p>' }] });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true,
+    json: async () => ({ kind: 'text', text, mime: 'application/json' }),
+  })));
+  render(<ResponsePreview flowId="json-html" />);
+  const frame = await screen.findByTitle(t('detail.preview.htmlTitle'));
+  expect(frame.getAttribute('srcdoc')).toContain('<h2>First</h2>');
+  expect(frame.getAttribute('srcdoc')).toContain('<p>Second</p>');
+  expect(frame.getAttribute('sandbox')).toBe('');
+  fireEvent.change(screen.getByLabelText(t('detail.htmlField')), { target: { value: '$.data[1].content' } });
+  expect(frame.getAttribute('srcdoc')).toContain('<p>Second</p>');
+  fireEvent.change(screen.getByLabelText(t('detail.htmlField')), { target: { value: '' } });
+  expect(screen.queryByTitle(t('detail.preview.htmlTitle'))).toBeNull();
+  expect(document.querySelector('.response-preview-text')?.textContent).toContain('content');
+});

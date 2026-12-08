@@ -810,3 +810,21 @@ it('shows loading circles in both panes, cancels the old selection and ignores i
   pending.get('/api/flows/h1')!(detail('h1', 'stale selection'));
   await waitFor(() => expect(screen.queryByText('stale selection')).toBeNull());
 });
+
+it('shows decoded HTML fields in History without changing the raw JSON', async () => {
+  const html = '<div class="post">\n<h2>모집공고</h2>\n</div>';
+  const body = JSON.stringify({ data: [{ content: html }, { content: '<p>Second</p>' }] });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200,
+    json: async () => ({ ...httpFlow, request_headers: [], request_body: '',
+      response_headers: [['Content-Type', 'application/json']], response_body: body }),
+  })));
+  render(<FlowDetailView flow={httpFlow} />);
+  const selector = await screen.findByLabelText(t('detail.htmlField'));
+  expect((selector as HTMLSelectElement).value).toBe('*');
+  expect(document.body.textContent).toContain(html);
+  fireEvent.change(selector, { target: { value: '$.data[1].content' } });
+  expect(document.body.textContent).toContain('<p>Second</p>');
+  fireEvent.change(selector, { target: { value: '' } });
+  expect(document.body.textContent).toContain('"data"');
+  expect(document.body.textContent).toContain('\\n');
+});

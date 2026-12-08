@@ -18,6 +18,19 @@ and the UI at once. Sending a History item to Replay or Fuzzer reads only its
 request; the captured response is not loaded. The raw body endpoints stream
 the complete original bytes in bounded chunks.
 
+## HTML inside JSON responses
+
+When a JSON response contains HTML strings (for example `data[0].content`),
+History's parsed response combines detected HTML fields in their original order, with
+JSON escapes decoded into real line breaks and quotes. Use **HTML field** to
+select an individual field, **All HTML combined**, or **Original JSON** to inspect the complete response.
+Raw and Hex continue to show the captured response unchanged. Incomplete JSON
+body chunks remain text until the complete JSON is loaded.
+
+Preview also combines these fields by default and renders the selected HTML in its isolated
+frame. Scripts and external resources remain blocked, so remote stylesheets,
+images and script-driven layouts may differ from the live site.
+
 ## Modified requests
 
 History has a **Modified** column. When Match & Replace, Intercept, or a plugin
@@ -105,3 +118,17 @@ send, Lanius says so instead of producing a page that sends something else.
 The example plugin `copy_as_python_redacted` adds **Python requests
 (redacted)**, which replaces cookies, tokens and passwords with `[redacted]`
 so a request can go into a report without the credentials going with it.
+
+## Form body colours
+
+URL-encoded bodies (`application/x-www-form-urlencoded`, such as `data=123`)
+use distinct colours for parameter keys and values in History, Intercept,
+Replay and Fuzzer. Separators, repeated keys, empty values and percent escapes
+remain unchanged; syntax highlighting does not modify the transmitted body.
+
+## Intercept shortcuts
+
+Ctrl+T toggles HTTP Intercept; Ctrl+F forwards one selected held packet (or the
+first queued packet), preserving its edited draft. These defaults use Control
+on macOS too, and can be changed in Settings. The shortcuts also work from other
+workspace tabs; they do not forward the entire queue.

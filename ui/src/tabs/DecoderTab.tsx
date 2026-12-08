@@ -1,3 +1,4 @@
+import { HashIdentifier } from '../components/HashIdentifier';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { decodeChain, listCodecs } from '../api/client';
@@ -153,6 +154,7 @@ export function DecoderTab() {
         />
         <span className="muted">{t('decoder.chainSteps', { count: steps.length })}</span>
       </div>
+      <HashIdentifier key={active.id} input={input} />
       {error && <div className="banner error">{error}</div>}
 
       <div className="decoder-body">

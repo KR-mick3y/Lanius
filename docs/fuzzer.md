@@ -60,3 +60,20 @@ HTTP/1.0, HTTP/1.1, or HTTP/2 mode to every request in the run. It is saved with
 the draft and run history. The effective mode is fixed when the run starts.
 Forced HTTP/2 requires HTTPS and fails without h2 negotiation. Open a result's
 flow to inspect the recorded server direction protocol.
+
+## Request delay and all combinations
+
+**Delay per request (ms)** adds a wait before every request: 100 means 0.1 seconds,
+0 disables the wait, and the maximum is 60,000 ms. Each concurrent worker waits
+independently. Keep concurrency at 1 to send one request at a time; response time
+is additional to the delay. Stored drafts and API values continue to use seconds.
+
+For `first={{x}}&second={{y}}`, choose **All combinations (Cartesian product)**,
+then enter `a`, `b`, `c` on separate lines in set 1 and `1`, `2`, `3` in set 2.
+This generates nine requests in order: a/1, a/2, a/3, b/1, b/2, b/3, c/1, c/2, c/3.
+Selecting this mode sets concurrency to 1; you can increase it for parallel work.
+Lockstep instead advances sets together: a/1, b/2, c/3.
+
+Right-click the request editor to change GET to POST or POST to GET. Encoded
+form parameters move between the query and body; payload markers are preserved.
+Conversions that would discard a non-form body are disabled.

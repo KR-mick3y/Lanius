@@ -40,7 +40,12 @@ export interface ReplayHistoryEntry extends ReplaySnapshot {
   sentAt: number;
 }
 
+export interface ReplayGroup { id: string; name: string; color: string; collapsed: boolean }
+
 export interface ReplayTab {
+  sequence?: number;
+  sequenceHighWater?: number;
+  group?: ReplayGroup | null;
   httpMode?: HttpMode | null;
   id: string;
   title: string;

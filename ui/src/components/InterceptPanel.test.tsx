@@ -644,3 +644,12 @@ describe('InterceptPanel', () => {
     expect(screen.getByText(t('intercept.queued', { count: 2 }))).toBeTruthy();
   });
 });
+
+it('uses literal Ctrl+T and Ctrl+F and forwards only one held packet', async () => {
+  const onToggle = vi.fn();
+  render(<InterceptPanel rules={rules} paused={[pausedFlow, { ...pausedFlow, id: 'p2' }]} onToggle={onToggle} onResolved={() => {}} />);
+  fireEvent.keyDown(window, { key: 't', code: 'KeyT', ctrlKey: true });
+  expect(onToggle).toHaveBeenCalledWith({ enabled: false });
+  fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
+  await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/forward'))).toHaveLength(1));
+});

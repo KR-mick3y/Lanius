@@ -1,3 +1,4 @@
+import { useGlobalInterceptShortcuts } from './interceptShortcuts';
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent } from "react";
 import { captureWindowToClipboard, getInterceptState, getLockdown, getRun, getScannerState, isDesktop, putWorkspace } from "./api/client";
 import { LOCKDOWN_BLOCKED, LOCKDOWN_CHANGED } from "./lockdownEvents";
@@ -202,6 +203,7 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
   const updateAvailable = updates?.update_available ?? false;
   const [lockdownActive, setLockdownActive] = useState(false);
   const { showToast } = useToast();
+  useGlobalInterceptShortcuts((message) => showToast({ message, tone: 'error' }));
   const notifyFuzzerFinished = useFuzzerCompletionToast();
   const [settingsImport, setSettingsImport] = useState<SettingsImportCandidate | null>(null);
   const queueSettingsImport = useCallback((file: File) => {

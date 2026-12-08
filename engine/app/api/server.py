@@ -348,6 +348,10 @@ class ChainStepBody(BaseModel):
     direction: str = "decode"
 
 
+class HashIdentifyBody(BaseModel):
+    value: str = Field(max_length=4096)
+
+
 class DecodeBody(BaseModel):
     value: str
     steps: list[ChainStepBody] = []
@@ -2828,6 +2832,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return (await engine.fuzzer.stop(run_id)).summary()
         except FuzzerError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/hash/identify")
+    async def hash_identify(body: HashIdentifyBody) -> dict[str, Any]:
+        from ..hash_identification import identify_hash
+        return {"candidates": await asyncio.to_thread(identify_hash, body.value)}
 
     # --- decoder / diff (M6) ------------------------------------------
     @app.get("/api/codecs")

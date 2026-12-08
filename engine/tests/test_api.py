@@ -2335,3 +2335,11 @@ def test_spreadsheet_preview_charges_repeated_shared_strings(client, monkeypatch
     assert client.get("/api/flows/sheet/response-preview").json()["kind"] == "spreadsheet"
     monkeypatch.setattr("app.preview.MAX_PREVIEW_BYTES", 8192)
     assert client.get("/api/flows/sheet/response-preview").json() == {"kind": "unavailable", "reason": "too_large"}
+
+
+def test_hash_identify_api(client):
+    response = client.post('/api/hash/identify', json={'value': 'd41d8cd98f00b204e9800998ecf8427e'})
+    assert response.status_code == 200
+    assert 'MD5' in [item['name'] for item in response.json()['candidates']]
+    assert client.post('/api/hash/identify', json={'value': 'not a hash'}).json() == {'candidates': []}
+    assert client.post('/api/hash/identify', json={'value': 'a' * 4097}).status_code == 422

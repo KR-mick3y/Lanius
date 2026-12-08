@@ -23,6 +23,7 @@ export interface EditorMenuExtra {
   onSelect: (selection: string, editor: HTMLTextAreaElement) => void;
   /** Hidden when nothing is selected, for actions that need a selection. */
   needsSelection?: boolean;
+  disabled?: boolean;
 }
 
 /** Wire a textarea up to an application menu instead of the native one.
@@ -120,6 +121,7 @@ export function useEditorMenu(
       .map((extra) => ({
         label: extra.label,
         shortcutId: extra.shortcutId,
+        disabled: readOnly || extra.disabled,
         onSelect: withEditor((editor) => extra.onSelect(selection.text, editor)),
       })),
     ...trailing.map((item, index) => index === 0 ? { ...item, separator: true } : item),

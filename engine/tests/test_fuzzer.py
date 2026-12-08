@@ -580,3 +580,12 @@ def test_run_results_are_recorded_as_flows(client, target) -> None:
     stored = client.get(f"/api/flows/{flow_id}").json()
     assert stored["source"] == "fuzzer"
     assert "traceable" in (stored["query"] or "")
+
+
+def test_cartesian_three_by_three_order() -> None:
+    pairs = list(generate_payload_tuples("cartesian", 2, [["a", "b", "c"], ["1", "2", "3"]]))
+    assert [labels for _, labels in pairs] == [
+        ["a", "1"], ["a", "2"], ["a", "3"],
+        ["b", "1"], ["b", "2"], ["b", "3"],
+        ["c", "1"], ["c", "2"], ["c", "3"],
+    ]

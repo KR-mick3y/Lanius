@@ -1,3 +1,4 @@
+import { changeRequestMethod } from '../components/changeRequestMethod';
 import { HttpModeSelect } from '../components/HttpModeSelect';
 import type { HttpMode } from '../api/types';
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -273,6 +274,11 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
 
   const editorMenu = useEditorMenu(
     [
+      ...(['GET', 'POST'] as const).map((method) => ({
+        label: t('editor.changeMethod', { method }),
+        disabled: changeRequestMethod(template, method) === (template),
+        onSelect: (_selection: string, editor: HTMLTextAreaElement) => { setTemplate(changeRequestMethod(editor.value, method)); },
+      })),
       {
         label: t('fuzzer.addMarker'),
         needsSelection: true,
@@ -426,11 +432,15 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
         <select
           aria-label={t('fuzzer.mode')}
           value={mode}
-          onChange={(e) => setRunMode(e.target.value as RunMode)}
+          onChange={(e) => {
+            const next = e.target.value as RunMode;
+            setRunMode(next);
+            if (next === 'cartesian') setConcurrency(1);
+          }}
         >
-          {RUN_MODES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
+          {RUN_MODES.map((type) => (
+            <option key={type.value} value={type.value}>
+              {type.value === 'cartesian' ? t('fuzzer.allCombinations') : type.label}
             </option>
           ))}
         </select>
@@ -457,17 +467,17 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
             }
           />
         </label>
-        <label className="speed-field">
+        <label className="speed-field" title={t('fuzzer.delayHint')}>
           {t('fuzzer.delay')}
           <UndoableInput
             type="number"
             min={0}
-            max={60}
-            step={0.1}
-            value={String(delay)}
+            max={60000}
+            step={1}
+            value={String(Math.round(delay * 1000000) / 1000)}
             disabled={running}
             onValueChange={(value) =>
-              setDelay(Math.min(60, Math.max(0, Number(value) || 0)))
+              setDelay(Math.min(60000, Math.max(0, Number(value) || 0)) / 1000)
             }
           />
         </label>
