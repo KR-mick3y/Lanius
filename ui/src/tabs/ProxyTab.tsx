@@ -1,3 +1,4 @@
+import { MatchReplaceButton } from '../components/MatchReplaceDialog';
 import { cacheInterceptDrafts } from '../interceptShortcuts';
 import { editsFromText } from './interceptModel';
 import { forwardFlow } from '../api/client';
@@ -67,7 +68,7 @@ import { scheduleLargeTextViewPreload } from '../components/largeTextViewLoader'
 const DEFAULT_RULES: InterceptRules = {
   enabled: false,
   intercept_requests: true,
-  intercept_responses: false,
+  intercept_responses: true,
   host_filter: null,
 };
 
@@ -739,7 +740,7 @@ export function ProxyTab({ methodFilterRequest }: { methodFilterRequest?: { meth
 
   return (
     <div className="proxy-tab">
-      <div className="subtabs">
+      <div className="subtabs proxy-navigation">
         <button
           className={view === 'intercept' ? 'active' : ''}
           onClick={() => setView('intercept')}
@@ -759,6 +760,8 @@ export function ProxyTab({ methodFilterRequest }: { methodFilterRequest?: { meth
         >
           {t('proxy.websockets')}
         </button>
+        <MatchReplaceButton />
+        <button className="proxy-settings-link" onClick={() => window.dispatchEvent(new CustomEvent('lanius.openSettings', { detail: 'proxy' }))}>⚙ {t('proxy.openSettings')}</button>
       </div>
 
       {view === 'intercept' ? (

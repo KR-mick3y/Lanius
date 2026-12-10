@@ -217,3 +217,12 @@ describe('countActive', () => {
     expect(countActive({ methods: [], extensions: [] })).toBe(0);
   });
 });
+
+it('toggles every hidden extension off when hide-all is clicked twice', async () => {
+  const { onApply } = open();
+  const toggle = screen.getByRole('button', { name: t('filter.hideAllStatic') });
+  await userEvent.click(toggle);
+  await userEvent.click(toggle);
+  await userEvent.click(apply());
+  expect(onApply.mock.calls[0][0].excludeExtensions).toEqual([]);
+});

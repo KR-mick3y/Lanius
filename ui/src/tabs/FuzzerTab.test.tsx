@@ -329,9 +329,9 @@ describe('FuzzerTab', () => {
     sendToFuzzer(flow);
     render(<FuzzerTab />);
 
-    await user.dblClick(screen.getByText('1. http://app.test'));
+    await user.dblClick(screen.getByRole('button', { name: '1' }));
     const name = screen.getByRole('textbox', {
-      name: t('common.renameTab', { title: '1. http://app.test' }),
+      name: t('common.renameTab', { title: '1' }),
     });
     await user.clear(name);
     await user.type(name, 'Login fuzz{Enter}');
@@ -525,15 +525,18 @@ describe('FuzzerTab', () => {
     await waitFor(() => expect(templateBox().value).toContain('/second'));
     expect(screen.getByRole('button', { name: t('fuzzer.start') })).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: /app\.test/ }));
+    await userEvent.click(screen.getByRole('button', { name: '1' }));
     expect(await screen.findByRole('button', { name: t('fuzzer.stop') })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: t('fuzzer.template') }));
     expect(templateBox().value).toContain('/login');
   });
 
   it('opens a saved run from history after the editor was reset', async () => {
     render(<FuzzerTab />);
     await userEvent.selectOptions(await screen.findByLabelText(t('fuzzer.history')), 'atk1');
+    await userEvent.click(screen.getByRole('button', { name: t('fuzzer.template') }));
     await waitFor(() => expect(templateBox().value).toContain('/saved'));
+    await userEvent.click(screen.getByRole('button', { name: t('fuzzer.results') }));
     await waitFor(() => expect(screen.getAllByText(/completed · 3\/3/).length).toBeGreaterThan(1));
   });
 
@@ -634,4 +637,30 @@ it('sends 100 ms as 0.1 seconds and runs all combinations sequentially by defaul
   expect((screen.getByLabelText(t('fuzzer.concurrency')) as HTMLInputElement).value).toBe('1');
   await userEvent.click(screen.getByRole('button', { name: t('fuzzer.start') }));
   await waitFor(() => expect(started[0]).toMatchObject({ mode: 'cartesian', delay: 0.1, concurrency: 1, payload_sets: [['a', 'b', 'c'], ['1', '2', '3']] }));
+});
+
+it('navigates captured request/response pairs with the result arrow keys', async () => {
+  render(<FuzzerTab />);
+  await userEvent.click(screen.getByRole('button', { name: t('fuzzer.start') }));
+  const first = (await screen.findByText('wrong')).closest('tr')!;
+  fireEvent.click(first);
+  fireEvent.keyDown(first, { key: 'ArrowDown' });
+  await waitFor(() => expect(screen.getByRole('textbox', { name: t('detail.request') })).toHaveProperty('value', expect.stringContaining('captured-request-r1')));
+  const second = screen.getByText('letmein').closest('tr')!;
+  expect(second.getAttribute('aria-selected')).toBe('true');
+  fireEvent.keyDown(second, { key: 'ArrowUp' });
+  await waitFor(() => expect(screen.getByRole('textbox', { name: t('detail.request') })).toHaveProperty('value', expect.stringContaining('captured-request-r0')));
+});
+
+it('puts dragged Fuzzer tabs in named, colored groups', async () => {
+  const one = newFuzzerDraft(), two = newFuzzerDraft();
+  setFuzzerWorkspace({ tabs: [one, two], activeId: two.id }); render(<FuzzerTab />);
+  await userEvent.click(screen.getByRole('button', { name: t('replay.newGroup') }));
+  fireEvent.change(screen.getByLabelText(t('replay.groupName')), { target: { value: 'Login' } });
+  const heading = screen.getByRole('button', { name: '▾ Login (1)' });
+  const transfer = { setData: vi.fn(), dropEffect: 'none', effectAllowed: 'none' } as unknown as DataTransfer;
+  fireEvent.dragStart(screen.getByRole('button', { name: '1' }), { dataTransfer: transfer });
+  fireEvent.dragOver(heading, { dataTransfer: transfer }); fireEvent.drop(heading, { dataTransfer: transfer });
+  expect(getFuzzerWorkspace().tabs[0].group?.name).toBe('Login');
+  expect(screen.getByRole('button', { name: '1' }).parentElement?.style.borderBottom).toContain('3px');
 });

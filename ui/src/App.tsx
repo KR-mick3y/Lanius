@@ -195,6 +195,11 @@ function WorkspaceApp({ project, onLeave }: { project: Project | null; onLeave: 
   const [switching, setSwitching] = useState(false);
   // Which Settings screen to land on when something sends you there.
   const [settingsGroup, setSettingsGroup] = useState<string | null>(null);
+  useEffect(() => {
+    const openSettings = (event: Event) => { setSettingsGroup((event as CustomEvent<string>).detail || 'proxy'); setTab('Settings'); };
+    window.addEventListener('lanius.openSettings', openSettings);
+    return () => window.removeEventListener('lanius.openSettings', openSettings);
+  }, [setTab]);
   const consumeSettingsGroup = useCallback(() => setSettingsGroup(null), []);
   const { result: updates } = useUpdates();
   const updateAvailable = updates?.update_available ?? false;

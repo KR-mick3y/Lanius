@@ -84,3 +84,13 @@ The substituted packet Host and request path determine each destination; **HTTPS
 selects TLS. The request editor formats JSON and colors keys separately from values.
 Content-Length is automatic by default; toggle it in the editor context menu.
 The choice is retained with drafts and saved runs.
+
+The workspace now has compact grouped tabs with the same naming, color, collapse
+and drag-to-group behavior as Replay. The right-side button opens or closes the
+payload and execution drawer, including concurrency and per-request delay.
+
+Starting or reopening a run shows Results. Selecting a result displays the actual
+captured request and response together below the table; the request-template tab
+remains available for editing. Up/Down selects the previous/next result and loads
+its exchange. Both packet dividers can be resized. Search navigation jumps to the
+match, and **Essential headers only** also applies to generated request snippets.

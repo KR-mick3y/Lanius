@@ -1,3 +1,4 @@
+import { essentialMessage, essentialHeaderPairs, mergeHiddenHeaders } from '../components/essentialHeaders';
 import { Fragment } from 'react';
 import { ReplayGroups, replayGroups } from '../components/ReplayGroups';
 import { updateReplayGroup } from './replayStore';
@@ -93,6 +94,7 @@ function redirectSignature(request: Pick<ReplaySnapshot, 'url' | 'text' | 'httpM
 }
 
 export function ReplayTabView() {
+  const [essential, setEssential] = useState(false);
   const t = useT();
   const addRequestScopeRule = useAddRequestScopeRule();
   const [tabs, setTabs] = useState<ReplayTab[]>([]);
@@ -166,7 +168,7 @@ export function ReplayTabView() {
   const exportActive = () => {
     if (!active) return;
     exportRequest({
-      url: active.url, text: active.text, httpMode: active.httpMode ?? null, title: active.title,
+      url: active.url, text: essential ? essentialMessage(active.text) : active.text, httpMode: active.httpMode ?? null, title: active.title,
     });
   };
   const importFromClipboard = () => void importRequest();
@@ -189,7 +191,7 @@ export function ReplayTabView() {
       return {
         url: payload.url,
         method: payload.method,
-        headers: payload.headers,
+        headers: essential ? essentialHeaderPairs(payload.headers) : payload.headers,
         body: payload.body,
       };
     } catch {
@@ -220,7 +222,7 @@ export function ReplayTabView() {
       ...(['GET', 'POST'] as const).map((method) => ({
         label: t('editor.changeMethod', { method }),
         disabled: changeRequestMethod(active?.text ?? '', method) === (active?.text ?? ''),
-        onSelect: (_selection: string, editor: HTMLTextAreaElement) => { if (active) editReplayTab(active.id, { text: changeRequestMethod(editor.value, method) }); },
+        onSelect: () => { if (active) editReplayTab(active.id, { text: changeRequestMethod(active.text, method) }); },
       })),
       // An explicit action rather than a view toggle: this rewrites the
       // request you are editing, so it has to be something you asked
@@ -230,7 +232,7 @@ export function ReplayTabView() {
         onSelect: (_selection, editor) => {
           if (!active) return;
           const next = formatMessageBody(editor.value, 'pretty');
-          if (next !== editor.value) editReplayTab(active.id, { text: next });
+          if (next !== editor.value) editReplayTab(active.id, { text: essential ? mergeHiddenHeaders(active.text, next) : next });
         },
       },
       {
@@ -240,7 +242,7 @@ export function ReplayTabView() {
           const { head, separator, body } = splitMessage(editor.value);
           if (!separator) return;
           const next = `${head}${separator}${minify(body)}`;
-          if (next !== editor.value) editReplayTab(active.id, { text: next });
+          if (next !== editor.value) editReplayTab(active.id, { text: essential ? mergeHiddenHeaders(active.text, next) : next });
         },
       },
     ],
@@ -278,12 +280,12 @@ export function ReplayTabView() {
   const applyInspected = (selected: InspectorSelection, value: string): boolean => {
     if (!active || selected.start === undefined || selected.end === undefined) return false;
     const replaced = replaceSelection(
-      active.text,
+      editorMenu.ref.current?.value ?? active.text,
       { text: selected.text, start: selected.start, end: selected.end },
       value,
     );
     if (!replaced) return false;
-    editReplayTab(active.id, { text: replaced.text });
+    editReplayTab(active.id, { text: essential ? mergeHiddenHeaders(active.text, replaced.text) : replaced.text });
     const next = { text: value.replace(/\r\n/g, '\n'), start: selected.start, end: replaced.end };
     setSelection(next);
     // Show what was replaced, so the change is visible in the request.
@@ -434,8 +436,9 @@ export function ReplayTabView() {
           historyKey={active.id}
           className="replay-editor mono"
           label={t('replay.request')}
-          value={active.text}
-          onChange={(text) => editReplayTab(active.id, { text })}
+          value={essential ? essentialMessage(active.text) : active.text}
+          essentialHeaders={essential} onEssentialHeadersChange={setEssential}
+          onChange={(text) => editReplayTab(active.id, { text: essential ? mergeHiddenHeaders(active.text, text) : text })}
           pluginLocation="replay"
           onContextMenu={editorMenu.open}
           initialView="pretty"
@@ -445,7 +448,7 @@ export function ReplayTabView() {
             onImport={importFromClipboard}
           />}
         />}
-        second={<ResponseInspector
+        second={<ResponseInspector essentialHeaders={essential}
           flowId={active.response?.id ?? null}
           pluginLocation="replay"
           pluginMessage={active.response && !(active.response.error && active.response.status_code === null)
@@ -481,13 +484,14 @@ export function ReplayTabView() {
       <ReplayGroups tabs={tabs} active={active} />
       <div className="subtabs replay-tabs">
         {[null, ...replayGroups(tabs)].map((group) => <Fragment key={group?.id ?? 'ungrouped'}>
-          {group && <button style={{ borderBottom: `3px solid ${group.color}` }} aria-expanded={!group.collapsed}
+          {group && <button onDragOver={tabDrag.groupOver} onDrop={(event) => tabDrag.groupDrop(event, (id) => updateTab(id, { group }))} style={{ borderBottom: `3px solid ${group.color}` }} aria-expanded={!group.collapsed}
             onClick={() => updateReplayGroup(group.id, { collapsed: !group.collapsed })}>
             {group.collapsed ? '▸' : '▾'} {group.name} ({tabs.filter((tab) => tab.group?.id === group.id).length})
           </button>}
         {tabs.filter((tab) => (tab.group?.id ?? null) === (group?.id ?? null) && !group?.collapsed).map((tab) => (
           <div
             key={tab.id}
+            style={tab.group ? { borderBottom: `3px solid ${tab.group.color}`, backgroundColor: `color-mix(in srgb, ${tab.group.color} 22%, var(--bg))` } : undefined}
             className={[
               'replay-tab-choice',
               'reorderable-subtab',
@@ -498,7 +502,7 @@ export function ReplayTabView() {
                 : '',
             ].filter(Boolean).join(' ')}
             onDragOver={(event) => tabDrag.over(event, tab.id)}
-            onDrop={(event) => tabDrag.drop(event, tab.id)}
+            onDrop={(event) => { const source = tabDrag.draggedId; tabDrag.drop(event, tab.id); if (source) updateTab(source, { group: tab.group ?? null }); }}
           >
             <EditableTabTitle
               active={tab.id === activeId}

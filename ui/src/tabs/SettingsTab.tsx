@@ -168,8 +168,8 @@ export function SettingsTab({ project, onSwitchProject, switchingProject = false
 
   return (
     <div className="settings-tab">
-      <SettingsSearch onSelect={jumpTo} />
-      <div className="subtabs">
+      <aside className="settings-sidebar"><SettingsSearch onSelect={jumpTo} />
+      <nav className="settings-tree" aria-label="Settings">
         {GROUPS.map((name) => (
           <button
             key={name}
@@ -179,8 +179,10 @@ export function SettingsTab({ project, onSwitchProject, switchingProject = false
             {t(`settings.group.${name}`)}
           </button>
         ))}
-      </div>
-
+      </nav>
+      <div className="settings-tree-sections">{SETTINGS_SECTIONS.filter((section) => section.group === group).map((section) => <button key={section.id} onClick={() => jumpTo(section)}>↳ {t(section.title)}</button>)}</div>
+      </aside>
+      <div className="settings-main"><header className="settings-breadcrumb">Settings › {t(`settings.group.${group}`)}</header>
       {error && <div className="banner error">{error}</div>}
 
       <div className="settings-body" ref={bodyRef}>
@@ -197,6 +199,7 @@ export function SettingsTab({ project, onSwitchProject, switchingProject = false
             </div>
             <SettingsJumpFeedback jump={jump?.section.group === name ? jump : null} bodyRef={bodyRef} finish={setJump} />
           </Activity>)}
+      </div>
       </div>
     </div>
   );

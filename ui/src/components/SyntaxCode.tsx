@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef } from 'react';
+import { lazy, Suspense, useMemo, useRef, useLayoutEffect } from 'react';
 
 import hljs from 'highlight.js/lib/core';
 import css from 'highlight.js/lib/languages/css';
@@ -145,10 +145,22 @@ export function HighlightedEditor({ text, onChange, headers, responsePath, class
 }) {
   const highlight = useMemo(() => withLineEndings(markHighlightedHtml(markPatternHighlightedHtml(messageHtml(text, headers, responsePath), highlightPattern), query, activeIndex), showLineEndings, true), [text, headers, responsePath, showLineEndings, highlightPattern, query, activeIndex]);
   const overlay = useRef<HTMLPreElement>(null);
+  const localEditorRef = useRef<HTMLTextAreaElement | null>(null);
+  const inputRef = editorRef ?? localEditorRef;
+  useLayoutEffect(() => {
+    const mark = overlay.current?.querySelector<HTMLElement>('mark.find-current');
+    const input = inputRef.current;
+    const pane = overlay.current;
+    if (!mark || !input || !pane || !query) return;
+    const target = mark.getBoundingClientRect(), bounds = pane.getBoundingClientRect();
+    input.scrollTop = Math.max(0, pane.scrollTop + target.top - bounds.top - input.clientHeight / 2);
+    input.scrollLeft = Math.max(0, pane.scrollLeft + target.left - bounds.left - input.clientWidth / 2);
+    pane.scrollTop = input.scrollTop; pane.scrollLeft = input.scrollLeft;
+  }, [highlight, query, activeIndex, inputRef]);
   return <div className={`highlight-editor code-wrap-${wrap ? 'on' : 'off'}${containerClassName ? ` ${containerClassName}` : ''}`}>
     <pre ref={overlay} className="highlight-editor-overlay mono syntax-code" aria-hidden="true"><code dangerouslySetInnerHTML={{ __html: highlight }} /></pre>
     <UndoableTextarea
-      textareaRef={editorRef}
+      textareaRef={inputRef}
       className={className}
       value={text}
       historyKey={historyKey}

@@ -1,3 +1,4 @@
+import type { ReplayGroup } from './replayModel';
 /** Shared store so the Proxy tab can push a request into Fuzzer. */
 
 import type { FlowDetail, FlowSummary, FuzzRun } from '../api/types';
@@ -20,6 +21,7 @@ let seq = 0;
 const listeners = new Set<Listener>();
 
 export interface FuzzerDraft {
+  group?: ReplayGroup | null;
   autoContentLength?: boolean;
   httpMode?: HttpMode | null;
   id: string;
@@ -198,4 +200,9 @@ export function resetTarget(): void {
   autoDraftId = null;
   emitWorkspace();
   for (const listener of listeners) listener(current);
+}
+
+export function updateFuzzerGroup(id: string, patch: Partial<ReplayGroup>): void {
+  workspace = { ...workspace, tabs: workspace.tabs.map((tab) => tab.group?.id === id ? { ...tab, group: { ...tab.group, ...patch } } : tab) };
+  emitWorkspace();
 }

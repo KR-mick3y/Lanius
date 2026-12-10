@@ -136,3 +136,7 @@ workspace tabs; they do not forward the entire queue.
 HTTP History opens the complete raw request and response messages, including the
 method/path/status lines inside the packet panes. The workspace starts in Proxy;
 the Dashboard tab has been removed.
+
+The Proxy navigation bar places Intercept, HTTP history, WebSockets, Match & Replace
+and Proxy settings together. Intercept's primary actions stay on the left and
+Open browser is on the right.

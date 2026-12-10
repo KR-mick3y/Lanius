@@ -1,3 +1,4 @@
+import { essentialMessage, essentialHeaderPairs, mergeHiddenHeaders } from './essentialHeaders';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 import { dropFlow, forwardAll, forwardFlow } from '../api/client';
@@ -12,7 +13,6 @@ import { sendTextToFuzzer } from '../tabs/fuzzerStore';
 import { flowMenuItems, flowUrl } from '../tabs/flowMenu';
 import { useAddRequestScopeRule } from './requestScope';
 import { OpenBrowserButton } from './OpenBrowserButton';
-import { MatchReplaceButton } from './MatchReplaceDialog';
 import { ContextMenu, useContextMenu } from './ContextMenu';
 import { encodeMenuItems, replaceRange } from './encodeMenu';
 import { useCodegenMenu } from './useCodegenMenu';
@@ -102,6 +102,8 @@ export function InterceptPanel({
   onFiltersChange,
 }: Props) {
   const t = useT();
+  const [essential, setEssential] = useState(false);
+  const actionPending = useRef(false);
   const addRequestScopeRule = useAddRequestScopeRule();
   // Which held request is being shown. Pick from the queue rather than
   // only ever seeing the oldest, which matters once several
@@ -150,9 +152,10 @@ export function InterceptPanel({
   }
   const modified = currentKey ? drafts[currentKey] ?? automatic : '';
   const dirty = modified !== automatic;
-  const shown = current && stage !== 'modified'
+  const shownRaw = current && stage !== 'modified'
     ? renderPausedVariant(current, stage)
     : modified;
+  const shown = essential ? essentialMessage(shownRaw) : shownRaw;
   const pluginViews = current ? viewsForSide(pluginMessageViews, current.phase) : [];
   const pluginView = pluginKey ? findPluginView(pluginViews, pluginKey) : undefined;
   const shownMenuFlow = current?.phase === 'request' && stage !== 'modified'
@@ -183,7 +186,8 @@ export function InterceptPanel({
   }, [paused, selectedId]);
 
   const act = async (action: 'forward' | 'drop') => {
-    if (!current || busy) return;
+    if (!current || busy || actionPending.current) return;
+    actionPending.current = true;
     setBusy(true);
     try {
       if (action === 'drop') {
@@ -203,6 +207,7 @@ export function InterceptPanel({
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      actionPending.current = false;
       setBusy(false);
     }
   };
@@ -252,6 +257,7 @@ export function InterceptPanel({
 
   const changeDraft = (value: string) => {
     if (!currentKey) return;
+    if (essential) value = mergeHiddenHeaders(modified, value);
     setDrafts((previous) => {
       const next = { ...previous };
       if (value === automatic) delete next[currentKey];
@@ -331,7 +337,7 @@ export function InterceptPanel({
     const { flow } = heldRequest(currentRequest);
     exportRequest({
       url: originOf(flow),
-      text: currentRequest.requestText,
+      text: essential ? essentialMessage(currentRequest.requestText) : currentRequest.requestText,
       httpMode: null,
       title: `${flow.method} ${flow.path ?? '/'}`,
     });
@@ -349,13 +355,11 @@ export function InterceptPanel({
   useShortcuts({
     'intercept.forward': () => void act('forward'),
     'intercept.drop': () => void act('drop'),
-  }, Boolean(current && !busy));
+  }, Boolean(current));
 
   return (
     <div className="intercept-panel">
       <div className="intercept-controls">
-        <OpenBrowserButton />
-        <MatchReplaceButton />
         <button
           className={rules.enabled ? 'toggle on' : 'toggle'}
           disabled={busy}
@@ -387,11 +391,10 @@ export function InterceptPanel({
           value={rules.host_filter ?? ''}
           onValueChange={(value) => onToggle({ host_filter: value })}
         />
-        <span className="spacer" />
         <span className="queue">
           {t('intercept.queued', { count: paused.length })}
         </span>
-        <button onClick={() => void act('forward')} disabled={!current || busy}>
+        <button className="forward-action" onClick={() => void act('forward')} disabled={!current || busy}>
           {t('intercept.forward')}
         </button>
         <button className="danger" onClick={() => void act('drop')} disabled={!current || busy}>
@@ -403,6 +406,7 @@ export function InterceptPanel({
         >
           {t('intercept.forwardAll')}
         </button>
+        <span className="spacer" /><OpenBrowserButton />
       </div>
       {error && <div className="banner error">{renderMessage(error, t)}</div>}
       <div className="intercept-filter-bar filter-bar">
@@ -430,7 +434,14 @@ export function InterceptPanel({
         )}
       </div>
       <FilterDialog open={filterOpen} filters={filters} title={t('intercept.filterTitle')}
-        onClose={() => setFilterOpen(false)} onApply={setFilters} />
+        onClose={() => setFilterOpen(false)} onApply={(next) => { void (async () => {
+          try {
+            const edited = paused.filter((flow) => !matchesFilters(flow, { excludeExtensions: next.excludeExtensions }) && drafts[`${flow.id}:${flow.phase}`] !== undefined)
+              .map((flow) => ({ flow, edits: editsFromText(flow.phase, drafts[`${flow.id}:${flow.phase}`]) }));
+            for (const { flow, edits } of edited) { await forwardFlow(flow.id, edits); onResolved(flow.id); }
+            setFilters(next); onToggle({ exclude_extensions: next.excludeExtensions ?? [] });
+          } catch (cause) { setError(errorMessage(cause)); }
+        })(); }} />
       {paused.length > 0 ? (
         <Split direction="vertical" initial={0.22} label={t('intercept.resizeQueue')}
           storageKey="lanius.intercept.queueHeight"
@@ -498,21 +509,28 @@ export function InterceptPanel({
                     <span className="spacer" />
                     {stage !== 'modified' && <span className="muted">{t('intercept.readOnly')}</span>}
                     {dirty && <span className="muted">{t('intercept.forwardUsesModified')}</span>}
+                    <button aria-pressed={essential} onClick={() => setEssential((value) => !value)}>{t("request.essentialHeaders")}</button>
                     <RequestShareButtons onExport={exportHeld} />
                   </div>
-                  <div className="intercept-pair">
-                    {current.phase === 'response' && <InterceptPacket text={renderRequest(current)} query={requestQuery} onQuery={setRequestQuery}
-                      label={t('detail.request')} readOnly onChange={() => {}} />}
-                    {pluginView ? <div className="intercept-editor-shell">
+                  <Split direction="horizontal" storageKey="lanius.intercept.packetWidth" className="intercept-pair" label={t('intercept.resizePackets')}
+                    first={current.phase === 'response' ? <InterceptPacket text={essential ? essentialMessage(renderRequest(current)) : renderRequest(current)} query={requestQuery} onQuery={setRequestQuery}
+                      label={t('detail.request')} readOnly onChange={() => {}} /> : (pluginView ? <div className="intercept-editor-shell">
                       <PluginMessageView key={`${pluginView.id}:${currentKey}:${stage}`} view={pluginView}
                         message={{ side: current.phase, location: 'intercept', raw: shown, flow_id: current.id }}
                         onChange={stage === 'modified' ? changeDraft : undefined} className="intercept-editor mono" />
-                    </div> : <InterceptPacket text={shown} displayLabel={t(current.phase === 'response' ? 'detail.response' : 'detail.request')} onChange={changeDraft} editorRef={editorRef}
+                    </div> : <InterceptPacket text={shown} displayLabel={t('detail.request')} onChange={changeDraft} editorRef={editorRef}
                       historyKey={`${currentKey}:${stage}`} readOnly={stage !== 'modified'} label={t('intercept.editor')}
-                      query={current.phase === 'request' ? requestQuery : responseQuery}
-                      onQuery={current.phase === 'request' ? setRequestQuery : setResponseQuery} onContextMenu={openCurrentMenu} />}
-                    {current.phase === 'request' && <div className="intercept-idle muted">{t('intercept.responsePending')}</div>}
-                  </div>
+                      query={requestQuery}
+                      onQuery={setRequestQuery} onContextMenu={openCurrentMenu} />)}
+                    second={current.phase === 'response' ? (pluginView ? <div className="intercept-editor-shell">
+                      <PluginMessageView key={`${pluginView.id}:${currentKey}:${stage}`} view={pluginView}
+                        message={{ side: current.phase, location: 'intercept', raw: shown, flow_id: current.id }}
+                        onChange={stage === 'modified' ? changeDraft : undefined} className="intercept-editor mono" />
+                    </div> : <InterceptPacket text={shown} displayLabel={t('detail.response')} onChange={changeDraft} editorRef={editorRef}
+                      historyKey={`${currentKey}:${stage}`} readOnly={stage !== 'modified'} label={t('intercept.editor')}
+                      query={responseQuery}
+                      onQuery={setResponseQuery} onContextMenu={openCurrentMenu} />) : <div className="intercept-idle muted">{t('intercept.responsePending')}</div>}
+                  />
                 </>
               ) : (
                 <div className="intercept-idle muted">{t('intercept.noFilterMatches')}</div>
@@ -544,7 +562,7 @@ export function InterceptPanel({
         }, codegen.buildMenu({
           url: flowUrl(menuTarget.flow),
           method: menuTarget.request.method,
-          headers: menuTarget.request.headers,
+          headers: essential ? essentialHeaderPairs(menuTarget.request.headers) : menuTarget.request.headers,
           body: menuTarget.request.body,
         }), pluginActions.buildMenu(
           ['flow', menu.target.paused.phase],

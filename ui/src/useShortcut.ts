@@ -10,7 +10,7 @@ interface ShortcutHandler {
 const activeHandlers = new Map<string, Set<ShortcutHandler>>();
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.repeat || document.querySelector('dialog[open], [data-shortcut-recording="true"]')) {
+  if (document.querySelector('dialog[open], [data-shortcut-recording="true"]')) {
     return;
   }
 
@@ -18,6 +18,7 @@ function onKeyDown(event: KeyboardEvent): void {
   // with a newly introduced navigation default.
   let matched: (() => void) | null = null;
   for (const definition of SHORTCUTS) {
+    if (event.repeat && definition.id !== 'intercept.forward') continue;
     const handlers = activeHandlers.get(definition.id);
     if (!handlers?.size || !matchesShortcut(event, getShortcut(definition.id))) continue;
     let selected: ShortcutHandler | null = null;

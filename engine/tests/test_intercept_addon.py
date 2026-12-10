@@ -326,3 +326,51 @@ def test_editing_response_without_response_raises() -> None:
     flow = make_flow()
     with pytest.raises(InterceptError):
         apply_edits(flow, "response", {"status_code": 200})
+
+
+def test_both_phases_enabled_by_default():
+    rules = InterceptRules()
+    assert rules.intercept_requests and rules.intercept_responses
+    assert not rules.enabled
+
+
+def test_hidden_extensions_release_held_and_skip_future_packets():
+    a = addon(enabled=True)
+    asset = make_flow(with_response=True)
+    asset.request.path = '/static/APP.JS?v=2'
+    page = make_flow()
+    a.request(asset)
+    a.request(page)
+    a.set_rules(exclude_extensions=['js'])
+    assert asset.id not in a.paused and not asset.intercepted
+    assert page.id in a.paused
+    a.response(asset)
+    assert asset.id not in a.paused
+    next_asset = make_flow()
+    next_asset.request.path = '/static/main.js'
+    a.request(next_asset)
+    assert next_asset.id not in a.paused
+    a.set_rules(exclude_extensions=[])
+    a.request(next_asset)
+    assert next_asset.id in a.paused
+
+
+def test_hidden_extension_release_still_checks_egress_policy():
+    checks = []
+    a = InterceptAddon(EventBroker(), InterceptRules(enabled=True), may_release=lambda flow: checks.append(flow.id) or False)
+    flow = make_flow()
+    flow.request.path = '/hidden.css'
+    a.request(flow)
+    a.set_rules(exclude_extensions=['css'])
+    assert checks == [flow.id]
+    assert flow.error is not None
+
+
+def test_replayed_requests_and_responses_are_not_intercepted() -> None:
+    a = addon(enabled=True)
+    flow = make_flow(with_response=True)
+    flow.is_replay = "request"
+    a.request(flow)
+    a.response(flow)
+    assert a.paused == {}
+    assert not flow.intercepted

@@ -1,7 +1,9 @@
+import { essentialMessage, essentialHeaderPairs, mergeHiddenHeaders } from '../components/essentialHeaders';
+import { ReplayGroups, replayGroups } from '../components/ReplayGroups';
 import { changeRequestMethod } from '../components/changeRequestMethod';
 import { HttpModeSelect } from '../components/HttpModeSelect';
 import type { HttpMode } from '../api/types';
-import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   getRun,
@@ -27,7 +29,7 @@ import {
 import { formatDuration } from './dashboardModel';
 import {
   addFuzzerDraft, duplicateFuzzerDraft, ensureFuzzerDraft, getFuzzerWorkspace, getFuzzerWorkspaceEpoch, newFuzzerDraft, openFuzzerRun,
-  moveFuzzerDraft, patchFuzzerDraft, removeFuzzerDraft, renameFuzzerDraft, selectFuzzerDraft,
+  updateFuzzerGroup, moveFuzzerDraft, patchFuzzerDraft, removeFuzzerDraft, renameFuzzerDraft, selectFuzzerDraft,
   subscribeFuzzerWorkspace, type FuzzerDraft,
 } from './fuzzerStore';
 import { ContextMenu, useContextMenu } from '../components/ContextMenu';
@@ -37,7 +39,7 @@ import { PayloadPicker } from '../components/PayloadPicker';
 import { RequestEditor } from '../components/RequestEditor';
 import { UndoableInput } from '../components/UndoableText';
 import { Split } from '../components/Split';
-import { ResponseInspector } from '../components/ResponseInspector';
+import { FuzzerExchange } from '../components/FuzzerExchange';
 import { formatMessageBody, minify, splitMessage } from '../components/bodyFormat';
 import { useEditorMenu } from '../components/useEditorMenu';
 import { requestMenuItems, requestScopeMenuItems } from '../components/requestMenu';
@@ -100,12 +102,20 @@ export function FuzzerTab() {
     try { openFuzzerRun(await getRun(id)); } catch { /* history may have changed */ }
   };
   return <div className="fuzzer-workspace">
+    <ReplayGroups tabs={workspace.tabs} active={workspace.tabs.find((tab) => tab.id === workspace.activeId) ?? null}
+      assign={(id, group) => patchFuzzerDraft(id, { group })} update={updateFuzzerGroup} />
     <div className="subtabs fuzzer-tabs">
-      {workspace.tabs.map((draft, index) => {
-        const title = draft.title?.trim() || `${index + 1}. ${draft.url}`;
+      {[null, ...replayGroups(workspace.tabs)].map((group) => <Fragment key={group?.id ?? 'ungrouped'}>
+        {group && <button aria-expanded={!group.collapsed} style={{ borderBottom: `3px solid ${group.color}` }}
+          onDragOver={tabDrag.groupOver} onDrop={(event) => tabDrag.groupDrop(event, (id) => patchFuzzerDraft(id, { group }))}
+          onClick={() => updateFuzzerGroup(group.id, { collapsed: !group.collapsed })}>{group.collapsed ? '▸' : '▾'} {group.name} ({workspace.tabs.filter((tab) => tab.group?.id === group.id).length})</button>}
+      {workspace.tabs.filter((tab) => (tab.group?.id ?? null) === (group?.id ?? null) && !group?.collapsed).map((draft) => {
+        const index = workspace.tabs.indexOf(draft);
+        const title = draft.title?.trim() || `${index + 1}`;
         return (
           <div
             key={draft.id}
+            style={draft.group ? { borderBottom: `3px solid ${draft.group.color}`, backgroundColor: `color-mix(in srgb, ${draft.group.color} 22%, var(--bg))` } : undefined}
             className={[
               'fuzzer-tab-choice',
               'reorderable-subtab',
@@ -116,7 +126,7 @@ export function FuzzerTab() {
                 : '',
             ].filter(Boolean).join(' ')}
             onDragOver={(event) => tabDrag.over(event, draft.id)}
-            onDrop={(event) => tabDrag.drop(event, draft.id)}
+            onDrop={(event) => { const source = tabDrag.draggedId; tabDrag.drop(event, draft.id); if (source) patchFuzzerDraft(source, { group: draft.group ?? null }); }}
           >
             <EditableTabTitle
               active={draft.id === workspace.activeId}
@@ -136,6 +146,7 @@ export function FuzzerTab() {
           </div>
         );
       })}
+      </Fragment>)}
       <button className="new-tab" onClick={() => addFuzzerDraft(newFuzzerDraft())} aria-label={t('fuzzer.newTab')}>+</button>
       <select aria-label={t('fuzzer.history')} value="" onChange={(event) => void openHistory(event.target.value)}>
         <option value="">{t('fuzzer.history')}</option>
@@ -151,11 +162,15 @@ export function FuzzerTab() {
 }
 
 function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
+  const [essential, setEssential] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showResults, setShowResults] = useState(Boolean(draft.runId));
   const t = useT();
   const addRequestScopeRule = useAddRequestScopeRule();
   const resultColumns = useResizableColumns('lanius.columns.fuzzer', [70, 340, 85, 90, 110]);
   const [url, setUrl] = useState(draft.url);
-  const [template, setTemplate] = useState(draft.template);
+  const [template, setRawTemplate] = useState(draft.template);
+  const setTemplate = (next: string) => setRawTemplate((previous) => essential ? mergeHiddenHeaders(previous, next) : next);
   const [httpMode, setHttpMode] = useState<HttpMode | null>(draft.httpMode ?? null);
   const [mode, setRunMode] = useState<RunMode>(draft.mode);
   const [payloadText, setPayloadText] = useState(draft.payloadText);
@@ -253,7 +268,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
       return {
         url: payload.url,
         method: payload.method,
-        headers: payload.headers,
+        headers: essential ? essentialHeaderPairs(payload.headers) : payload.headers,
         body: payload.body,
       };
     } catch {
@@ -385,6 +400,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
       patchFuzzerDraft(draft.id, { runId: started.id });
       setRun({ ...started, template, payload_sets: sets, speed: { concurrency, delay }, results: [] });
       setSelectedResultIndex(null);
+      setShowResults(true);
       void refresh(started.id);
     } catch (err) {
       setError(errorMessage(err));
@@ -411,7 +427,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
     return () => window.clearInterval(timer);
   }, [running, run?.id]);
   const progress = run ? getRunProgress(run, nowSeconds) : null;
-  const selectedResult = run?.results.find((result) => result.index === selectedResultIndex) ?? null;
+  const selectedResult = run?.results.find((result) => result.index === selectedResultIndex) ?? run?.results[0] ?? null;
 
   const sendResultToReplay = (id: string | null | undefined) => {
     if (!id) return;
@@ -427,6 +443,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
   return (
     <div className="fuzzer-tab">
       <div className="fuzzer-controls">
+        <button aria-pressed={essential} onClick={() => setEssential((value) => !value)}>{t("request.essentialHeaders")}</button>
         <label><input type="checkbox" checked={url.startsWith('https:')} onChange={(event) => setUrl(event.target.checked ? 'https://example.com' : 'http://example.com')} /> HTTPS</label>
         <select
           aria-label={t('fuzzer.mode')}
@@ -449,37 +466,6 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
           {t('fuzzer.clearMarkers')}
         </button>
 
-        {/* How hard to push. A fixed rate suits neither a load test nor
-            a target that falls over at three requests a second. */}
-        <label className="speed-field">
-          {t('fuzzer.concurrency')}
-          <UndoableInput
-            type="number"
-            min={1}
-            max={64}
-            value={String(concurrency)}
-            disabled={running}
-            onValueChange={(value) =>
-              setConcurrency(
-                Math.min(64, Math.max(1, Number(value) || 1)),
-              )
-            }
-          />
-        </label>
-        <label className="speed-field" title={t('fuzzer.delayHint')}>
-          {t('fuzzer.delay')}
-          <UndoableInput
-            type="number"
-            min={0}
-            max={60000}
-            step={1}
-            value={String(Math.round(delay * 1000000) / 1000)}
-            disabled={running}
-            onValueChange={(value) =>
-              setDelay(Math.min(60000, Math.max(0, Number(value) || 0)) / 1000)
-            }
-          />
-        </label>
 
         <span className="spacer" />
         <span className="muted">
@@ -500,16 +486,11 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
       )}
       {error && <div className="banner error">{renderMessage(error, t)}</div>}
 
-      <Split
-        direction="horizontal"
-        storageKey="lanius.split.fuzzer"
-        initial={0.46}
-        className="fuzzer-split"
-        first={<Split
-          direction="vertical"
-          storageKey="lanius.split.fuzzer.payloads"
-          initial={0.6}
-          first={<div className="fuzzer-left">
+      <div className="fuzzer-workbench">
+        <div className="fuzzer-main">
+          <div className="subtabs"><button className={!showResults ? 'active' : ''} onClick={() => setShowResults(false)}>{t('fuzzer.template')}</button>
+            <button className={showResults ? 'active' : ''} onClick={() => setShowResults(true)}>{t('fuzzer.results')}</button></div>
+          <Activity mode={showResults ? 'hidden' : 'visible'}><div className="fuzzer-left">
             <h4>{t('fuzzer.template')}</h4>
             <RequestEditor
               editorRef={editorRef}
@@ -517,46 +498,16 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
               className="fuzzer-editor mono"
               highlightClassName="fuzzer-highlight-editor"
               highlightPattern={PAYLOAD_MARKERS}
-              value={template}
+              value={essential ? essentialMessage(template) : template}
+              essentialHeaders={essential}
               onChange={setTemplate}
               onContextMenu={editorMenu.open}
               onSelectionChange={rememberSelection}
               pluginLocation="fuzzer"
             />
             {editorMenu.element}
-          </div>}
-          second={<div className="fuzzer-left">
-            <h4>
-              {t('fuzzer.payloadSets')}{' '}
-              <span className="muted">
-                {(() => {
-                  const hint = RUN_MODES.find(
-                    (type) => type.value === mode,
-                  )?.hint;
-                  return hint ? t(hint) : '';
-                })()}
-              </span>
-            </h4>
-            <div className="payload-sets">
-              {payloadText.map((text, index) => (
-                <PayloadPicker
-                  key={index}
-                  index={index}
-                  idPrefix={`${draft.id}-`}
-                  value={text}
-                  requestCount={(count) => estimateRequestsFromCounts(mode, positions,
-                    sets.map((set, i) => i === index ? count : set.length))}
-                  onChange={(next) =>
-                    setPayloadText((prev) =>
-                      prev.map((existing, i) => (i === index ? next : existing)),
-                    )
-                  }
-                />
-              ))}
-            </div>
-          </div>}
-        />}
-        second={<div className="fuzzer-results">
+          </div></Activity>
+          <Activity mode={showResults ? 'visible' : 'hidden'}><div className="fuzzer-results">
           <div className="results-header">
             {run ? (
               <div className="fuzzer-progress">
@@ -580,7 +531,7 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
           <Split
             direction="vertical"
             storageKey="lanius.split.fuzzer.response"
-            initial={0.55}
+            initial={0.30}
             className="fuzzer-response-split"
             first={<div className="fuzzer-results-list">
               <ResizableTable columns={resultColumns} className="flow-table">
@@ -596,12 +547,22 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
                   {(run?.results ?? []).map((result) => (
                     <tr
                       key={result.index}
-                      className={[outliers.has(result.index) ? 'outlier' : '', selectedResultIndex === result.index ? 'selected' : ''].filter(Boolean).join(' ') || undefined}
-                      aria-selected={selectedResultIndex === result.index}
+                      className={[outliers.has(result.index) ? 'outlier' : '', selectedResult?.index === result.index ? 'selected' : ''].filter(Boolean).join(' ') || undefined}
+                      aria-selected={selectedResult?.index === result.index}
                       tabIndex={0}
                       onClick={() => setSelectedResultIndex(result.index)}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
+                        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                          event.preventDefault();
+                          const results = run?.results ?? [];
+                          const index = results.findIndex((item) => item.index === result.index);
+                          const next = results[Math.max(0, Math.min(results.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))];
+                          if (next) {
+                            setSelectedResultIndex(next.index);
+                            const row = event.currentTarget.parentElement?.children[results.indexOf(next)] as HTMLElement | undefined;
+                            row?.focus({ preventScroll: true }); row?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+                          }
+                        } else if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault();
                           setSelectedResultIndex(result.index);
                         }
@@ -625,12 +586,8 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
                 </tbody>
               </ResizableTable>
             </div>}
-            second={<ResponseInspector
-              flowId={selectedResult?.flow_id ?? null}
-              pluginLocation="fuzzer"
-              title={selectedResult ? `${t('detail.response')} #${selectedResult.index}` : undefined}
-              empty={selectedResult?.error ?? t('fuzzer.selectResult')}
-            />}
+            second={<FuzzerExchange flowId={selectedResult?.flow_id ?? null} essential={essential}
+              empty={selectedResult?.error ?? t('fuzzer.selectResult')} />}
           />
           <ContextMenu
             position={menu.position}
@@ -669,8 +626,71 @@ function FuzzerPane({ draft }: { draft: FuzzerDraft }) {
             }
             onClose={menu.close}
           />
-        </div>}
-      />
+        </div></Activity>
+        </div>
+        {sidebarOpen && <aside className="fuzzer-options"><section className="fuzzer-speed">        {/* How hard to push. A fixed rate suits neither a load test nor
+            a target that falls over at three requests a second. */}
+        <label className="speed-field">
+          {t('fuzzer.concurrency')}
+          <UndoableInput
+            type="number"
+            min={1}
+            max={64}
+            value={String(concurrency)}
+            disabled={running}
+            onValueChange={(value) =>
+              setConcurrency(
+                Math.min(64, Math.max(1, Number(value) || 1)),
+              )
+            }
+          />
+        </label>
+        <label className="speed-field" title={t('fuzzer.delayHint')}>
+          {t('fuzzer.delay')}
+          <UndoableInput
+            type="number"
+            min={0}
+            max={60000}
+            step={1}
+            value={String(Math.round(delay * 1000000) / 1000)}
+            disabled={running}
+            onValueChange={(value) =>
+              setDelay(Math.min(60000, Math.max(0, Number(value) || 0)) / 1000)
+            }
+          />
+        </label>
+</section><div className="fuzzer-left">
+            <h4>
+              {t('fuzzer.payloadSets')}{' '}
+              <span className="muted">
+                {(() => {
+                  const hint = RUN_MODES.find(
+                    (type) => type.value === mode,
+                  )?.hint;
+                  return hint ? t(hint) : '';
+                })()}
+              </span>
+            </h4>
+            <div className="payload-sets">
+              {payloadText.map((text, index) => (
+                <PayloadPicker
+                  key={index}
+                  index={index}
+                  idPrefix={`${draft.id}-`}
+                  value={text}
+                  requestCount={(count) => estimateRequestsFromCounts(mode, positions,
+                    sets.map((set, i) => i === index ? count : set.length))}
+                  onChange={(next) =>
+                    setPayloadText((prev) =>
+                      prev.map((existing, i) => (i === index ? next : existing)),
+                    )
+                  }
+                />
+              ))}
+            </div>
+          </div></aside>}
+        <nav className="fuzzer-side-tabs"><button aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((value) => !value)}>{t('fuzzer.options')}</button></nav>
+      </div>
     </div>
   );
 }

@@ -49,6 +49,8 @@ type EditorView = BodyView | PluginViewKey;
 
 export function RequestEditor({
   value,
+  essentialHeaders,
+  onEssentialHeadersChange,
   onChange,
   label,
   className,
@@ -65,6 +67,8 @@ export function RequestEditor({
 }: {
   /** The raw request. Always exactly what will be sent. */
   value: string;
+  essentialHeaders?: boolean;
+  onEssentialHeadersChange?: (value: boolean) => void;
   onChange: (raw: string) => void;
   label: string;
   className?: string;
@@ -162,8 +166,8 @@ export function RequestEditor({
   useLayoutEffect(() => {
     if (!searchMode || !query || !matches.length) return;
     const mark = rootRef.current?.querySelector<HTMLElement>(`mark[data-find-index="${currentIndex}"]`);
-    mark?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    if (view !== 'raw') return;
+    mark?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    if (view !== 'raw' && view !== 'pretty') return;
     const editor = activeEditorRef.current;
     const overlay = rootRef.current?.querySelector<HTMLElement>('.highlight-editor-overlay');
     if (editor && overlay) {
@@ -211,6 +215,7 @@ export function RequestEditor({
   return (
     <div className="request-editor" ref={rootRef}>
       <div className="request-editor-bar">
+        {onEssentialHeadersChange && <button aria-pressed={essentialHeaders} onClick={() => onEssentialHeadersChange(!essentialHeaders)}>{t("request.essentialHeaders")}</button>}
         <CodeDisplayControls showLineEndings={showLineEndings} onShowLineEndings={setShowLineEndings}
           wrap={wrap} onWrap={setWrap} disabled={view === 'hex'} />
         <div className="view-switch" role="tablist" aria-label={t('editor.views')}>

@@ -596,7 +596,7 @@ describe('title bar', () => {
     await user.click(within(screen.getByRole('dialog', { name: t('project.import') })).getByRole('button', { name: t('project.import') }));
     await screen.findByText(t('project.imported', { flows: '0', scope: '0' }));
     expect(getSelectedFlow()).toBeNull();
-    await user.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Proxy' }));
+    await user.click(within(screen.getByRole('navigation', { name: t('tabs.all') })).getByRole('button', { name: 'Proxy' }));
     expect(screen.getByRole('spinbutton', { name: t('proxy.historyPageLabel') })).toHaveProperty('value', '1');
     expect(screen.getByPlaceholderText(t('proxy.searchPlaceholder'))).toHaveProperty('value', '');
     expect(screen.getByText(t('detail.selectPrompt'))).toBeTruthy();

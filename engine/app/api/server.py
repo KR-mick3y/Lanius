@@ -128,6 +128,7 @@ def _content_type(headers: list[tuple[str, str]] | None) -> str | None:
 
 
 class InterceptRulesPatch(BaseModel):
+    exclude_extensions: list[str] | None = None
     enabled: bool | None = None
     intercept_requests: bool | None = None
     intercept_responses: bool | None = None

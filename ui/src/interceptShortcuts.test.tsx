@@ -20,3 +20,17 @@ it.each(['MacIntel', 'Win32', 'Linux x86_64'])('uses the platform modifier and f
  fireEvent.keyDown(window, {key:'t',code:'KeyT',...modifier});
  await waitFor(() => expect(api.patchInterceptRules).toHaveBeenCalledWith({enabled:false}));
 });
+
+it('accepts repeated Forward keydown while still ignoring repeated toggle', async () => {
+ vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+ let next = 0;
+ vi.mocked(api.getInterceptState).mockImplementation(async () => ({ rules: { enabled: true }, paused: [{ id: String(++next), phase: 'request' }] }) as Awaited<ReturnType<typeof api.getInterceptState>>);
+ render(<Harness />);
+ fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+ await waitFor(() => expect(api.forwardFlow).toHaveBeenCalledTimes(1));
+ fireEvent.keyDown(window, { code: 'KeyF', metaKey: true, repeat: true });
+ await waitFor(() => expect(api.forwardFlow).toHaveBeenCalledTimes(2));
+ expect(vi.mocked(api.forwardFlow).mock.calls.map(([id]) => id)).toEqual(['1', '2']);
+ fireEvent.keyDown(window, { code: 'KeyT', metaKey: true, repeat: true });
+ expect(api.patchInterceptRules).not.toHaveBeenCalled();
+});

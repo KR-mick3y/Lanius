@@ -128,6 +128,7 @@ export interface BodyDisplaySettings {
 }
 
 export interface InterceptRules {
+  exclude_extensions?: string[];
   enabled: boolean;
   intercept_requests: boolean;
   intercept_responses: boolean;

@@ -1,3 +1,4 @@
+import { essentialMessage } from './essentialHeaders';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { getFlow } from '../api/client';
@@ -30,6 +31,7 @@ const VIEWS: (BodyView | 'preview')[] = ['pretty', 'raw', 'hex', 'preview'];
  */
 export function ResponseInspector({
   flowId,
+  essentialHeaders = false,
   raw,
   bodyOmitted,
   bodySize,
@@ -40,6 +42,7 @@ export function ResponseInspector({
   pluginMessage,
 }: {
   flowId: string | null;
+  essentialHeaders?: boolean;
   raw?: string;
   bodyOmitted?: boolean;
   bodySize?: number;
@@ -94,7 +97,8 @@ export function ResponseInspector({
     return () => { cancelled = true; controller.abort(); };
   }, [flowId, raw]);
 
-  const rawText = raw ?? (loaded?.flowId === flowId ? loaded.raw : undefined);
+  const sourceText = raw ?? (loaded?.flowId === flowId ? loaded.raw : undefined);
+  const rawText = essentialHeaders && sourceText !== undefined ? essentialMessage(sourceText) : sourceText;
   const error = loaded?.flowId === flowId ? loaded.error : undefined;
   const omitted = bodyOmitted ?? (loaded?.flowId === flowId ? loaded.bodyOmitted : false);
   const size = bodySize ?? (loaded?.flowId === flowId ? loaded.bodySize : 0);
@@ -146,8 +150,8 @@ export function ResponseInspector({
   useLayoutEffect(() => {
     if (!findOpen || !query || !matches) return;
     const mark = sectionRef.current?.querySelector<HTMLElement>(`.response-inspector-body mark[data-find-index="${currentIndex}"]`);
-    mark?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [currentIndex, findOpen, matches, query, view]);
+    mark?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [currentIndex, findOpen, matches, query, view, shown]);
 
   const move = (direction: number) => {
     if (matches) setActiveIndex((currentIndex + direction + matches) % matches);

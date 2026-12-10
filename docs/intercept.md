@@ -36,3 +36,14 @@ Held packets appear in a resizable queue above the editors. A held response show
 its corresponding request on the left and editable response on the right. Each
 pane has its own search term, match count and previous/next controls. Search terms
 survive forwarding and an empty queue until cleared or closed with ×.
+
+Requests and responses are both selected by default; interception itself still
+starts off. Drag the vertical divider between the packet panes to change their
+widths. Holding the configured Forward shortcut repeatedly releases packets
+(macOS Cmd+F, Windows/Linux Ctrl+F by default). Search navigation scrolls to the
+selected match immediately.
+
+The queue filter's hidden extensions now automatically forward matching held
+packets and bypass interception of future matching requests and responses, even
+when the Intercept screen is not visible. Other filters only affect visibility.
+Click **Hide all** a second time to clear all hidden-extension checkboxes.

@@ -7,7 +7,7 @@ Uses mitmproxy's own flow-interception primitive (``flow.intercept()`` /
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
 from mitmproxy import http
@@ -42,8 +42,9 @@ class InterceptRules:
 
     enabled: bool = False
     intercept_requests: bool = True
-    intercept_responses: bool = False
+    intercept_responses: bool = True
     host_filter: str | None = None
+    exclude_extensions: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -51,6 +52,7 @@ class InterceptRules:
             "intercept_requests": self.intercept_requests,
             "intercept_responses": self.intercept_responses,
             "host_filter": self.host_filter,
+            "exclude_extensions": self.exclude_extensions,
         }
 
 
@@ -59,7 +61,15 @@ def _matches(rules: InterceptRules, flow: http.HTTPFlow) -> bool:
         return False
     if rules.host_filter and rules.host_filter not in flow.request.pretty_host:
         return False
+    if _hidden_extension(rules, flow):
+        return False
     return True
+
+
+def _hidden_extension(rules: InterceptRules, flow: http.HTTPFlow) -> bool:
+    filename = flow.request.path.split('?', 1)[0].rsplit('/', 1)[-1]
+    extension = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
+    return extension in {value.lower().lstrip('.') for value in rules.exclude_extensions}
 
 
 def paused_payload(
@@ -191,6 +201,8 @@ class InterceptAddon:
             self._hold(flow, "request")
 
     def response(self, flow: http.HTTPFlow) -> None:
+        if flow.is_replay == "request":
+            return
         if self.rules.intercept_responses and _matches(self.rules, flow):
             self._hold(flow, "response")
 
@@ -202,6 +214,10 @@ class InterceptAddon:
             setattr(self.rules, key, value)
         if not self.rules.enabled:
             self.resume_all()
+        elif 'exclude_extensions' in changes:
+            for flow_id, (flow, _phase) in list(self.paused.items()):
+                if _hidden_extension(self.rules, flow):
+                    self.forward(flow_id)
         self.broker.publish("intercept.rules", self.rules.as_dict())
         return self.rules
 

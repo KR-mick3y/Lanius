@@ -284,7 +284,7 @@ export function FilterDialog({
           <button
             type="button"
             className="link-button"
-            onClick={() => set({ excludeExtensions: [...EXCLUDE_EXTENSIONS] })}
+            onClick={() => set({ excludeExtensions: EXCLUDE_EXTENSIONS.every((ext) => exclude.includes(ext)) ? [] : [...EXCLUDE_EXTENSIONS] })}
           >
             {t('filter.hideAllStatic')}
           </button>

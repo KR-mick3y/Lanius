@@ -860,3 +860,42 @@ it('sends the per-tab Content-Length override from the context menu', async () =
   await waitFor(() => expect(sent[0]).toMatchObject({ auto_content_length: false }));
   expect(getTabs()[0].autoContentLength).toBe(false);
 });
+
+it('folds optional headers for display and curl without deleting them from transmission', async () => {
+  const user = userEvent.setup();
+  const requests: { path: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (init?.body) requests.push({ path, body: JSON.parse(String(init.body)) });
+    return { ok: true, status: 200, json: async () => path.endsWith('/api/codegen') ? { kind: 'curl', text: 'curl test' } : { id: 'r', status_code: 200, headers: [], body: '', size: 0, duration_ms: 1, error: null } } as Response;
+  }));
+  sendToReplay(flow); render(<ReplayTabView />);
+  await waitFor(() => expect(editor()).toBeTruthy());
+  fireEvent.change(editor(), { target: { value: 'POST / HTTP/1.1\nHost: echo.test\nUser-Agent: browser\nAuthorization: Bearer test\n\nx=1' } });
+  await user.click(screen.getByRole('button', { name: t('request.essentialHeaders') }));
+  expect(editor().value).not.toContain('User-Agent');
+  fireEvent.change(editor(), { target: { value: editor().value.replace('x=1', 'x=2') } });
+  fireEvent.contextMenu(editor());
+  await user.hover(screen.getByRole('menuitem', { name: t('menu.copyAs') }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'curl' }));
+  await waitFor(() => expect(requests.some((request) => request.path.endsWith('/api/codegen'))).toBe(true));
+  expect(requests.find((request) => request.path.endsWith('/api/codegen'))?.body.headers).toEqual([['Host', 'echo.test'], ['Authorization', 'Bearer test']]);
+  await user.click(screen.getByRole('button', { name: t('replay.send') }));
+  await waitFor(() => expect(requests.some((request) => request.path.endsWith('/api/replay/send'))).toBe(true));
+  expect(requests.find((request) => request.path.endsWith('/api/replay/send'))?.body).toMatchObject({ body: 'x=2', headers: expect.arrayContaining([['User-Agent', 'browser']]) });
+});
+
+it('accepts a tab dropped onto a collapsed group and applies the group color', async () => {
+  sendToReplay(flow); sendToReplay({ ...flow, id: 'other' }); render(<ReplayTabView />);
+  await userEvent.click(screen.getByRole('button', { name: t('replay.newGroup') }));
+  const group = getTabs()[1].group!;
+  const groupButton = screen.getByRole('button', { name: `▾ ${group.name} (1)` });
+  fireEvent.click(groupButton);
+  const transfer = { setData: vi.fn(), dropEffect: 'none', effectAllowed: 'none' } as unknown as DataTransfer;
+  fireEvent.dragStart(screen.getByRole('button', { name: '1' }), { dataTransfer: transfer });
+  fireEvent.dragOver(groupButton, { dataTransfer: transfer });
+  fireEvent.drop(groupButton, { dataTransfer: transfer });
+  expect(getTabs()[0].group?.id).toBe(group.id);
+  fireEvent.click(groupButton);
+  expect(screen.getByRole('button', { name: '1' }).parentElement?.style.borderBottom).toContain('3px');
+});

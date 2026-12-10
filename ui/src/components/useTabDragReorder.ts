@@ -52,5 +52,14 @@ export function useTabDragReorder(
     finish();
   };
 
-  return { draggedId, dropTarget, start, over, drop, finish };
+  const groupOver = (event: DragEvent<HTMLElement>) => {
+    if (!sourceRef.current) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+  };
+  const groupDrop = (event: DragEvent<HTMLElement>, assign: (id: string) => void) => {
+    const id = sourceRef.current;
+    if (id) { event.preventDefault(); event.stopPropagation(); assign(id); }
+    finish();
+  };
+  return { draggedId, dropTarget, start, over, drop, finish, groupOver, groupDrop };
 }

@@ -71,3 +71,13 @@ separate target address field. JSON opens formatted and editable with different
 key/value colors. Viewing Pretty alone does not rewrite captured body bytes.
 Content-Length is calculated from the encoded wire body by default. Right-click
 the request editor to disable **Automatic Content-Length** for that tab.
+
+Numbered request tabs use compact widths. Drag a tab onto a group heading
+(including a collapsed group) to move it into that group. Expanded members carry
+the group's color. Dragging onto a tab also adopts that tab's group.
+
+**Essential headers only** folds recognized browser metadata such as User-Agent,
+Accept-Language, Accept-Encoding, Sec-CH and Sec-Fetch headers. Host, authentication,
+cookies, content metadata, Origin/Referer and unknown application headers remain.
+Editing or sending preserves folded headers; **Copy as** (curl, fetch, Python,
+etc.) and request export include only the visible headers while enabled.

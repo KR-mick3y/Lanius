@@ -315,3 +315,7 @@ Reload an existing browser page after changing the setting; further pages passin
 through Lanius receive the same behavior. This changes delivered HTML and removes
 its CSP to allow the script. Non-HTML and bodies over 4 MiB are left unchanged.
 It cannot create content absent from the DOM or expose closed shadow roots.
+
+Settings uses a left sidebar for search, categories and section shortcuts, and a
+right-hand detail pane with a category breadcrumb. Existing settings retain their
+original storage scope. Proxy's navigation bar provides a direct Settings shortcut.
